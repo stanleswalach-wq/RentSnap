@@ -10,6 +10,7 @@ from typing import List, Optional
 import bcrypt
 import jwt
 from dotenv import load_dotenv
+import certifi
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -31,11 +32,11 @@ from pdf_documents import (
 
 mongo_url = os.environ["MONGO_URL"]
 
-# JAWNA KONFIGURACJA SSL - Omija błąd TLSv1 w chmurze Railway z MongoDB Atlas
+# JAWNA KONFIGURACJA SSL Z CERTIFI - Ostatecznie naprawia błąd SSL handshake na Railway
 client = AsyncIOMotorClient(
     mongo_url,
     tls=True,
-    tlsAllowInvalidCertificates=True
+    tlsCAFile=certifi.where()
 )
 db = client[os.environ["DB_NAME"]]
 
@@ -88,7 +89,7 @@ async def ensure_indexes() -> None:
 # Inicjalizacja aplikacji FastAPI
 app = FastAPI()
 
-# NAPRAWIONY CORS - musi być dodany zaraz po utworzeniu app, przed routami!
+# CORS - dodany na samej górze przed routami
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
