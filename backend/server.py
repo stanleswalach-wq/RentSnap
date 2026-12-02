@@ -19,7 +19,7 @@ from fastapi.responses import Response as RawResponse
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ASCENDING, DESCENDING, IndexModel
-from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.cors import CORSMiddleware
 import secrets
 
 from pdf_documents import (
@@ -30,7 +30,13 @@ from pdf_documents import (
 )
 
 mongo_url = os.environ["MONGO_URL"]
-client = AsyncIOMotorClient(mongo_url)
+
+# JAWNA KONFIGURACJA SSL - Omija błąd TLSv1 w chmurze Railway z MongoDB Atlas
+client = AsyncIOMotorClient(
+    mongo_url,
+    tls=True,
+    tlsAllowInvalidCertificates=True
+)
 db = client[os.environ["DB_NAME"]]
 
 JWT_ALGORITHM = "HS256"
@@ -85,7 +91,11 @@ app = FastAPI()
 # NAPRAWIONY CORS - musi być dodany zaraz po utworzeniu app, przed routami!
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://rent-snap-six.vercel.app",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
