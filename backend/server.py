@@ -351,7 +351,7 @@ class ProtocolIn(BaseModel):
     keys_count: str = ""
     remotes_count: str = ""
     access_codes: str = ""
-    photos: List[str] = Field(default_equal=list) # type: ignore
+    photos: List[str] = Field(default_factory=list)  # <-- NAPRAWIONE: było default_equal=list
     landlord_signature: Optional[str] = None
     tenant_signature: Optional[str] = None
 
