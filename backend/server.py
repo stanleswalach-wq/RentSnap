@@ -10,7 +10,6 @@ from typing import List, Optional
 import bcrypt
 import jwt
 from dotenv import load_dotenv
-import certifi
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -32,12 +31,8 @@ from pdf_documents import (
 
 mongo_url = os.environ["MONGO_URL"]
 
-# JAWNA KONFIGURACJA SSL Z CERTIFI - Ostatecznie naprawia błąd SSL handshake na Railway
-client = AsyncIOMotorClient(
-    mongo_url,
-    tls=True,
-    tlsCAFile=certifi.where()
-)
+# Standardowa inicjalizacja klienta Motor
+client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ["DB_NAME"]]
 
 JWT_ALGORITHM = "HS256"
@@ -89,7 +84,7 @@ async def ensure_indexes() -> None:
 # Inicjalizacja aplikacji FastAPI
 app = FastAPI()
 
-# CORS - dodany na samej górze przed routami
+# CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -356,7 +351,7 @@ class ProtocolIn(BaseModel):
     keys_count: str = ""
     remotes_count: str = ""
     access_codes: str = ""
-    photos: List[str] = Field(default_factory=list)
+    photos: List[str] = Field(default_equal=list) # type: ignore
     landlord_signature: Optional[str] = None
     tenant_signature: Optional[str] = None
 
