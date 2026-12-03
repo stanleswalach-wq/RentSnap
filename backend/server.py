@@ -128,7 +128,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-api_router = APIRunter(prefix="/api")
+api_router = APIRouter(prefix="/api")
 
 # ---------------- Auth ----------------
 
