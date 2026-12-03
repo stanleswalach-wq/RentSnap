@@ -43,7 +43,6 @@ async def lifespan(app: FastAPI):
     if not mongo_url:
         raise ValueError("Brak zdefiniowanej zmiennej środowiskowej MONGO_URL!")
     
-    # Inicjalizacja z timeoutem, żeby serwer nie zawieszał się w nieskończoność
     client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000)
     db = client[db_name]
     
@@ -53,12 +52,10 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logging.getLogger(__name__).error("Ostrzeżenie: Błąd połączenia z MongoDB przy starcie: %s", exc)
 
-    # Uruchomienie budowania indeksów w tle
     app.state.index_task = asyncio.create_task(ensure_indexes())
 
-    yield  # Tutaj aplikacja działa i obsługuje zapytania HTTP
+    yield
 
-    # --- ZAMKNIĘCIE APLIKACJI ---
     app.state.index_task.cancel()
     with suppress(asyncio.CancelledError):
         await app.state.index_task
@@ -66,7 +63,6 @@ async def lifespan(app: FastAPI):
         client.close()
         logging.getLogger(__name__).info("Zamknięto połączenie z MongoDB.")
 
-# Inicjalizacja aplikacji FastAPI z poprawnym lifespan
 app = FastAPI(lifespan=lifespan)
 
 JWT_ALGORITHM = "HS256"
@@ -115,7 +111,7 @@ async def ensure_indexes() -> None:
             except Exception as exc:
                 logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
 
-# CORS
+# CORS - dozwolone domeny
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -163,10 +159,11 @@ async def get_current_user(request: Request) -> dict:
     return user
 
 def _set_auth_cookies(response: Response, user_id: str, email: str) -> None:
+    # Zmieniono samesite na "lax" dla stabilności uwierzytelniania między Vercel a Railway
     response.set_cookie("access_token", create_access_token(user_id, email),
-                        httponly=True, secure=True, samesite="none", max_age=3600, path="/")
+                        httponly=True, secure=True, samesite="lax", max_age=3600, path="/")
     response.set_cookie("refresh_token", create_refresh_token(user_id),
-                        httponly=True, secure=True, samesite="none", max_age=604800, path="/")
+                        httponly=True, secure=True, samesite="lax", max_age=604800, path="/")
 
 @api_router.post("/auth/register")
 async def register(data: RegisterIn, response: Response):
@@ -235,7 +232,7 @@ async def refresh(request: Request, response: Response):
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     response.set_cookie("access_token", create_access_token(user["id"], user["email"]),
-                        httponly=True, secure=True, samesite="none", max_age=3600, path="/")
+                        httponly=True, secure=True, samesite="lax", max_age=3600, path="/")
     return {"ok": True}
 
 # ---------------- Leads (landing form) ----------------
@@ -431,9 +428,7 @@ async def forgot_password(data: ForgotPasswordRequest):
 async def root():
     return {"message": "LOKUM.PDF API"}
 
-# Podpięcie routera pod główną aplikację
 app.include_router(api_router)
 
-# Konfiguracja logowania systemowego
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
