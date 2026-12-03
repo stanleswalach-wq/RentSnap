@@ -2,7 +2,7 @@ import asyncio
 import os
 import uuid
 import logging
-from contextlib import suppress
+from contextlib import suppress, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -29,11 +29,45 @@ from pdf_documents import (
     generate_utilities_pdf,
 )
 
-mongo_url = os.environ["MONGO_URL"]
+# Zmienne globalne na klienta i bazę danych
+client: Optional[AsyncIOMotorClient] = None
+db = None
 
-# Standardowa inicjalizacja klienta Motor
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ["DB_NAME"]]
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # --- START APLIKACJI (Bezpieczna inicjalizacja bazy) ---
+    global client, db
+    mongo_url = os.environ.get("MONGO_URL")
+    db_name = os.environ.get("DB_NAME", "rentsnap_db")
+    
+    if not mongo_url:
+        raise ValueError("Brak zdefiniowanej zmiennej środowiskowej MONGO_URL!")
+    
+    # Inicjalizacja z timeoutem, żeby serwer nie zawieszał się w nieskończoność
+    client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000)
+    db = client[db_name]
+    
+    try:
+        await client.admin.command("ping")
+        logging.getLogger(__name__).info("Sukces: Połączono z bazą danych MongoDB Atlas.")
+    except Exception as exc:
+        logging.getLogger(__name__).error("Ostrzeżenie: Błąd połączenia z MongoDB przy starcie: %s", exc)
+
+    # Uruchomienie budowania indeksów w tle
+    app.state.index_task = asyncio.create_task(ensure_indexes())
+
+    yield  # Tutaj aplikacja działa i obsługuje zapytania HTTP
+
+    # --- ZAMKNIĘCIE APLIKACJI ---
+    app.state.index_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await app.state.index_task
+    if client:
+        client.close()
+        logging.getLogger(__name__).info("Zamknięto połączenie z MongoDB.")
+
+# Inicjalizacja aplikacji FastAPI z poprawnym lifespan
+app = FastAPI(lifespan=lifespan)
 
 JWT_ALGORITHM = "HS256"
 
@@ -81,9 +115,6 @@ async def ensure_indexes() -> None:
             except Exception as exc:
                 logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
 
-# Inicjalizacja aplikacji FastAPI
-app = FastAPI()
-
 # CORS
 app.add_middleware(
     CORSMiddleware,
@@ -97,7 +128,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-api_router = APIRouter(prefix="/api")
+api_router = APIRunter(prefix="/api")
 
 # ---------------- Auth ----------------
 
@@ -351,7 +382,7 @@ class ProtocolIn(BaseModel):
     keys_count: str = ""
     remotes_count: str = ""
     access_codes: str = ""
-    photos: List[str] = Field(default_factory=list)  # <-- NAPRAWIONE: było default_equal=list
+    photos: List[str] = Field(default_factory=list)
     landlord_signature: Optional[str] = None
     tenant_signature: Optional[str] = None
 
@@ -406,14 +437,3 @@ app.include_router(api_router)
 # Konfiguracja logowania systemowego
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
-
-@app.on_event("startup")
-async def start_index_build():
-    app.state.index_task = asyncio.create_task(ensure_indexes())
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    app.state.index_task.cancel()
-    with suppress(asyncio.CancelledError):
-        await app.state.index_task
-    client.close()
