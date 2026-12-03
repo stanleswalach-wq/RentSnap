@@ -422,7 +422,7 @@ async def forgot_password(data: ForgotPasswordRequest):
         "message": "Jeśli podany e-mail istnieje w bazie, wysłano instrukcję resetowania."
     }
 
-@api_router.get("/")
+@app.get("/")
 async def root():
     return {"message": "LOKUM.PDF API"}
 
