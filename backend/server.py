@@ -15,8 +15,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 from fastapi import Depends, FastAPI, APIRouter, HTTPException, Request, Response
-from fastapi.responses import Response as RawResponse, FileResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import Response as RawResponse
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -36,7 +35,6 @@ db = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # --- START APLIKACJI (Bezpieczna inicjalizacja bazy) ---
     global client, db
     mongo_url = os.environ.get("MONGO_URL")
     db_name = os.environ.get("DB_NAME", "rentsnap_db")
@@ -424,25 +422,11 @@ async def forgot_password(data: ForgotPasswordRequest):
         "message": "Jeśli podany e-mail istnieje w bazie, wysłano instrukcję resetowania."
     }
 
-# Podpięcie routera pod główną aplikację
+@api_router.get("/")
+async def root():
+    return {"message": "LOKUM.PDF API"}
+
 app.include_router(api_router)
-
-# --- SERWOWANIE FRONTENDU (Wszystko w jednym na Railway) ---
-BUILD_DIR = Path(__file__).parent.parent / "frontend" / "build"
-
-if BUILD_DIR.exists():
-    app.mount("/static", StaticFiles(directory=BUILD_DIR / "static"), name="static")
-
-    @app.get("/{full_path:path}")
-    async def serve_frontend(full_path: str):
-        if full_path.startswith("api"):
-            raise HTTPException(status_code=404, detail="Not found")
-        
-        file_path = BUILD_DIR / full_path
-        if file_path.is_file():
-            return FileResponse(file_path)
-        
-        return FileResponse(BUILD_DIR / "index.html")
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
