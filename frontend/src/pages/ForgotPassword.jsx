@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
@@ -13,9 +15,9 @@ export default function ForgotPassword() {
     setError('');
 
     try {
-      // Zapytanie wysyłane bezpośrednio do Twojego lokalnego backendu FastAPI
-      const response = await fetch('http://localhost:8000/api/forgot-password', {
+      const response = await fetch(`${API}/forgot-password`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
         },
@@ -27,10 +29,10 @@ export default function ForgotPassword() {
       if (response.ok) {
         setMessage(data.message || 'Wysłano instrukcję resetowania hasła na podany e-mail.');
       } else {
-        setError(data.detail || 'Wystąpił błąd podczas wysyłania żądania.');
+        setError(typeof data.detail === 'string' ? data.detail : 'Wystąpił błąd podczas wysyłania żądania.');
       }
     } catch (err) {
-      setError('Nie udało się połączyć z serwerem. Upewnij się, że backend działa.');
+      setError('Nie udało się połączyć z serwerem. Spróbuj ponownie za chwilę.');
     } finally {
       setLoading(false);
     }
