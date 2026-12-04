@@ -159,9 +159,9 @@ async def get_current_user(request: Request) -> dict:
 
 def _set_auth_cookies(response: Response, user_id: str, email: str) -> None:
     response.set_cookie("access_token", create_access_token(user_id, email),
-                        httponly=True, secure=True, samesite="lax", max_age=3600, path="/")
+                        httponly=True, secure=True, samesite="none", max_age=3600, path="/")
     response.set_cookie("refresh_token", create_refresh_token(user_id),
-                        httponly=True, secure=True, samesite="lax", max_age=604800, path="/")
+                        httponly=True, secure=True, samesite="none", max_age=604800, path="/")
 
 @api_router.post("/auth/register")
 async def register(data: RegisterIn, response: Response):
@@ -207,8 +207,8 @@ async def login(data: LoginIn, request: Request, response: Response):
 
 @api_router.post("/auth/logout")
 async def logout(response: Response):
-    response.delete_cookie("access_token", path="/")
-    response.delete_cookie("refresh_token", path="/")
+    response.delete_cookie("access_token", path="/", secure=True, samesite="none")
+    response.delete_cookie("refresh_token", path="/", secure=True, samesite="none")
     return {"ok": True}
 
 @api_router.get("/auth/me")
@@ -230,7 +230,7 @@ async def refresh(request: Request, response: Response):
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
     response.set_cookie("access_token", create_access_token(user["id"], user["email"]),
-                        httponly=True, secure=True, samesite="lax", max_age=3600, path="/")
+                        httponly=True, secure=True, samesite="none", max_age=3600, path="/")
     return {"ok": True}
 
 # ---------------- Leads (landing form) ----------------
