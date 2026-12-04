@@ -91,7 +91,7 @@ export default function ForgotPassword() {
         </form>
 
         <div className="text-center text-sm">
-          <a href="/login" className="font-medium text-indigo-600 hover:text-indigo-500">
+          <a href="/logowanie" className="font-medium text-indigo-600 hover:text-indigo-500">
             Powrót do logowania
           </a>
         </div>

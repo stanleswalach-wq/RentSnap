@@ -10,7 +10,8 @@ import LeasePage from "@/pages/LeasePage";
 import DepositPage from "@/pages/DepositPage";
 import ProtocolPage from "@/pages/ProtocolPage";
 import UtilitiesPage from "@/pages/UtilitiesPage";
-import ForgotPassword from './pages/ForgotPassword';
+import ForgotPassword from "@/pages/ForgotPassword";
+import ResetPassword from "@/pages/ResetPassword";
 
 function Protected({ children }) {
   const { user, loading } = useAuth();
@@ -34,6 +35,7 @@ function App() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/logowanie" element={<AuthPage />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route
               path="/panel"
               element={

@@ -1,5 +1,8 @@
 import asyncio
+import hashlib
+import json
 import os
+import urllib.request
 import uuid
 import logging
 from contextlib import suppress, asynccontextmanager
@@ -14,7 +17,7 @@ from dotenv import load_dotenv
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
-from fastapi import Depends, FastAPI, APIRouter, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, APIRouter, HTTPException, Request, Response
 from fastapi.responses import Response as RawResponse
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -100,6 +103,10 @@ INDEXES = {
     ],
     "leads": [IndexModel([("created_at", DESCENDING)], name="created_desc")],
     "login_attempts": [IndexModel([("identifier", ASCENDING)], name="identifier")],
+    "password_resets": [
+        IndexModel([("token_hash", ASCENDING)], name="token_hash", unique=True),
+        IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
+    ],
 }
 
 async def ensure_indexes() -> None:
@@ -408,19 +415,109 @@ async def utilities_pdf(data: UtilitiesIn, user: dict = Depends(get_current_user
     pdf = generate_utilities_pdf(data.model_dump())
     return pdf_response(pdf, "rozliczenie-mediow.pdf")
 
-# ---------------- Forgot Password ----------------
+# ---------------- Forgot / Reset Password ----------------
+
+RESET_TOKEN_TTL_MINUTES = 60
+
+
+def _hash_token(token: str) -> str:
+    # W bazie trzymamy tylko skrót tokenu, nigdy sam token
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _send_email_sync(to: str, subject: str, html: str) -> None:
+    """Wysyła e-mail przez API Resend (HTTPS, działa na Railway)."""
+    log = logging.getLogger(__name__)
+    api_key = os.environ.get("RESEND_API_KEY")
+    sender = os.environ.get("MAIL_FROM", "LOKUM.PDF <onboarding@resend.dev>")
+    if not api_key:
+        log.warning("Brak RESEND_API_KEY - e-mail do %s NIE został wysłany.", to)
+        return
+    payload = json.dumps({"from": sender, "to": [to], "subject": subject, "html": html}).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "lokum-pdf/1.0",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            log.info("Wysłano e-mail resetujący (status %s).", resp.status)
+    except Exception as exc:
+        detail = getattr(exc, "read", lambda: b"")().decode("utf-8", "ignore")
+        log.error("Błąd wysyłki e-maila: %s %s", exc, detail)
+
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    password: str
+
+
+GENERIC_FORGOT_MESSAGE = "Jeśli podany e-mail istnieje w bazie, wysłano instrukcję resetowania."
+
+
 @api_router.post("/forgot-password")
-async def forgot_password(data: ForgotPasswordRequest):
-    reset_token = secrets.token_urlsafe(32)
-    print(f"Link resetujący dla {data.email}: http://localhost:3000/reset-password?token={reset_token}")
-    return {
-        "status": "success",
-        "message": "Jeśli podany e-mail istnieje w bazie, wysłano instrukcję resetowania."
-    }
+async def forgot_password(data: ForgotPasswordRequest, background_tasks: BackgroundTasks):
+    email = data.email.strip().lower()
+    user = await db.users.find_one({"email": email})
+    if user:
+        now = datetime.now(timezone.utc)
+        # ochrona przed spamem: max 1 mail na minutę dla jednego konta
+        recent = await db.password_resets.find_one(
+            {"user_id": user["id"], "created_at": {"$gt": now - timedelta(minutes=1)}}
+        )
+        if not recent:
+            token = secrets.token_urlsafe(32)
+            await db.password_resets.delete_many({"user_id": user["id"]})
+            await db.password_resets.insert_one({
+                "token_hash": _hash_token(token),
+                "user_id": user["id"],
+                "created_at": now,
+                "expires_at": now + timedelta(minutes=RESET_TOKEN_TTL_MINUTES),
+            })
+            frontend = os.environ.get("FRONTEND_URL", "https://rent-snap-six.vercel.app").rstrip("/")
+            link = f"{frontend}/reset-password?token={token}"
+            html = (
+                "<p>Cześć,</p>"
+                "<p>Otrzymaliśmy prośbę o zresetowanie hasła do konta w LOKUM.PDF.</p>"
+                f'<p><a href="{link}">Ustaw nowe hasło</a></p>'
+                f"<p>Link jest ważny przez {RESET_TOKEN_TTL_MINUTES} minut. "
+                "Jeśli to nie Ty, zignoruj tę wiadomość - Twoje hasło pozostanie bez zmian.</p>"
+            )
+            background_tasks.add_task(_send_email_sync, email, "Resetowanie hasła - LOKUM.PDF", html)
+    # zawsze ta sama odpowiedź, żeby nie ujawniać, które e-maile istnieją
+    return {"status": "success", "message": GENERIC_FORGOT_MESSAGE}
+
+
+@api_router.post("/reset-password")
+async def reset_password(data: ResetPasswordRequest):
+    if len(data.password) < 6:
+        raise HTTPException(status_code=400, detail="Hasło musi mieć min. 6 znaków")
+    record = await db.password_resets.find_one({"token_hash": _hash_token(data.token)})
+    invalid = HTTPException(status_code=400, detail="Link jest nieprawidłowy lub wygasł. Poproś o nowy.")
+    if not record:
+        raise invalid
+    expires_at = record["expires_at"]
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at < datetime.now(timezone.utc):
+        await db.password_resets.delete_one({"_id": record["_id"]})
+        raise invalid
+    await db.users.update_one(
+        {"id": record["user_id"]},
+        {"$set": {"password_hash": hash_password(data.password)}},
+    )
+    # token jest jednorazowy; czyścimy też blokady logowania
+    await db.password_resets.delete_many({"user_id": record["user_id"]})
+    return {"ok": True, "message": "Hasło zostało zmienione. Możesz się zalogować."}
 
 @app.get("/")
 async def root():
