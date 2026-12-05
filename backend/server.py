@@ -124,6 +124,8 @@ app.add_middleware(
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "https://rent-snap-six.vercel.app",
+        "https://lokumpdf.pl",
+        "https://www.lokumpdf.pl",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -483,7 +485,7 @@ async def forgot_password(data: ForgotPasswordRequest, background_tasks: Backgro
                 "created_at": now,
                 "expires_at": now + timedelta(minutes=RESET_TOKEN_TTL_MINUTES),
             })
-            frontend = os.environ.get("FRONTEND_URL", "https://rent-snap-six.vercel.app").rstrip("/")
+            frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
             link = f"{frontend}/reset-password?token={token}"
             html = (
                 "<p>Cześć,</p>"
