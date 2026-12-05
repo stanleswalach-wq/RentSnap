@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
-import { Building2, FileText, HandCoins, ClipboardCheck, Zap, LogOut, Home } from "lucide-react";
+import { Building2, FileText, HandCoins, ClipboardCheck, Zap, LogOut } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
 const NAV = [
@@ -21,8 +21,9 @@ export default function DashboardLayout() {
 
   return (
     <div className="min-h-screen bg-ground flex flex-col md:flex-row" data-testid="dashboard-layout">
-      <aside className="md:w-64 bg-ink text-ground md:min-h-screen flex md:flex-col">
-        <div className="p-5 border-b border-ground/10 flex md:block items-center justify-between w-full md:w-auto">
+      {/* Telefon: pasek u góry (logo + wylogowanie, pod spodem przewijane menu). Komputer: panel boczny. */}
+      <aside className="md:w-64 bg-ink text-ground md:min-h-screen flex flex-col">
+        <div className="p-5 border-b border-ground/10 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2.5" data-testid="dash-brand">
             <svg className="w-6 h-6" viewBox="0 0 28 28" fill="none">
               <rect x="2" y="2" width="24" height="24" rx="3" stroke="currentColor" strokeWidth="2.5" />
@@ -30,8 +31,18 @@ export default function DashboardLayout() {
             </svg>
             <span className="font-display text-lg tracking-tight uppercase">LOKUM.PDF</span>
           </Link>
+
+          {/* Wylogowanie widoczne tylko na telefonie */}
+          <button
+            onClick={handleLogout}
+            data-testid="logout-button-mobile"
+            className="md:hidden inline-flex items-center gap-1.5 text-xs text-ground/70 hover:text-ground transition-colors"
+          >
+            <LogOut size={14} /> Wyloguj
+          </button>
         </div>
-        <nav className="flex md:flex-col flex-1 overflow-x-auto md:overflow-visible">
+
+        <nav className="flex md:flex-col md:flex-1 overflow-x-auto md:overflow-visible">
           {NAV.map((item) => (
             <NavLink
               key={item.to}
@@ -39,7 +50,7 @@ export default function DashboardLayout() {
               end={item.end}
               data-testid={item.testid}
               className={({ isActive }) =>
-                `flex items-center gap-3 px-5 py-3.5 text-xs uppercase tracking-wider font-semibold whitespace-nowrap transition-colors border-l-2 ${
+                `flex items-center gap-3 px-5 py-3.5 text-xs uppercase tracking-wider font-semibold whitespace-nowrap shrink-0 transition-colors border-b-2 md:border-b-0 md:border-l-2 ${
                   isActive ? "bg-coal text-ground border-accent" : "text-ground/60 border-transparent hover:text-ground hover:bg-coal/60"
                 }`
               }
@@ -49,6 +60,7 @@ export default function DashboardLayout() {
             </NavLink>
           ))}
         </nav>
+
         <div className="hidden md:block p-5 border-t border-ground/10">
           <div className="text-xs text-ground/60 mb-1 truncate" data-testid="dash-user-email">{user?.email}</div>
           <div className="text-[10px] uppercase tracking-wider text-accent font-bold mb-3">Plan: {user?.plan === "trial" ? "Testowy" : user?.plan}</div>
@@ -57,7 +69,7 @@ export default function DashboardLayout() {
           </button>
         </div>
       </aside>
-      <main className="flex-1 p-6 md:p-10 max-w-5xl">
+      <main className="flex-1 min-w-0 p-6 md:p-10 max-w-5xl">
         <Outlet />
       </main>
     </div>
