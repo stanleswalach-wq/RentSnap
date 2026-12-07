@@ -102,7 +102,10 @@ INDEXES = {
         IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created"),
     ],
     "leads": [IndexModel([("created_at", DESCENDING)], name="created_desc")],
-    "login_attempts": [IndexModel([("identifier", ASCENDING)], name="identifier")],
+    "login_attempts": [
+        IndexModel([("identifier", ASCENDING)], name="identifier"),
+        IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
+    ],
     "password_resets": [
         IndexModel([("token_hash", ASCENDING)], name="token_hash", unique=True),
         IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
@@ -206,7 +209,8 @@ async def login(data: LoginIn, request: Request, response: Response):
         await db.login_attempts.update_one(
             {"identifier": identifier},
             {"$inc": {"count": 1},
-             "$set": {"locked_until": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()}},
+             "$set": {"locked_until": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat(),
+                      "expires_at": datetime.now(timezone.utc) + timedelta(hours=24)}},
             upsert=True,
         )
         raise HTTPException(status_code=401, detail="Nieprawidłowy e-mail lub hasło")

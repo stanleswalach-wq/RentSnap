@@ -12,6 +12,8 @@ import ProtocolPage from "@/pages/ProtocolPage";
 import UtilitiesPage from "@/pages/UtilitiesPage";
 import ForgotPassword from "@/pages/ForgotPassword";
 import ResetPassword from "@/pages/ResetPassword";
+import Regulamin from "@/pages/Regulamin";
+import PolitykaPrywatnosci from "@/pages/PolitykaPrywatnosci";
 
 function Protected({ children }) {
   const { user, loading } = useAuth();
@@ -36,6 +38,8 @@ function App() {
             <Route path="/logowanie" element={<AuthPage />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/regulamin" element={<Regulamin />} />
+            <Route path="/polityka-prywatnosci" element={<PolitykaPrywatnosci />} />
             <Route
               path="/panel"
               element={

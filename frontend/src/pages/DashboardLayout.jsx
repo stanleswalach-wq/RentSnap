@@ -71,6 +71,13 @@ export default function DashboardLayout() {
       </aside>
       <main className="flex-1 min-w-0 p-6 md:p-10 max-w-5xl">
         <Outlet />
+        <p className="mt-12 pt-4 border-t border-ink/10 text-xs text-ink/50 leading-relaxed" data-testid="legal-disclaimer">
+          Dokumenty generowane w aplikacji są ogólnymi wzorami i nie stanowią porady prawnej. Przed użyciem sprawdź, czy
+          odpowiadają Twojej sytuacji (w szczególności przy najmie okazjonalnym).{" "}
+          <Link to="/regulamin" className="underline hover:text-ink">Regulamin</Link>
+          {" · "}
+          <Link to="/polityka-prywatnosci" className="underline hover:text-ink">Polityka prywatności</Link>
+        </p>
       </main>
     </div>
   );

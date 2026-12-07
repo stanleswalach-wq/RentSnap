@@ -11,7 +11,7 @@ const IMG_INVESTOR = "https://images.unsplash.com/photo-1551288049-bebda4e38f71?
 const IMG_AGENCY = "https://images.unsplash.com/photo-1681949103006-70066fb25dfe?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDR8MHwxfHNlYXJjaHwyfHxyZWFsJTIwZXN0YXRlJTIwb2ZmaWNlJTIwdGVhbXdvcmt8ZW58MHx8fHwxNzkzOTkyNTE1fDA&ixlib=rb-4.1.0&q=85";
 
 const MQ_ITEMS = [
-  "UMOWA NAJMU OKAZJONALNEGO", "PROTOKÓŁ ZDAWCZO-ODBIORCZY", "POTWIERDZENIE KAUCJI",
+  "UMOWA NAJMU", "PROTOKÓŁ ZDAWCZO-ODBIORCZY", "POTWIERDZENIE KAUCJI",
   "ROZLICZENIE MEDIÓW", "DLA WŁAŚCICIELI I AGENCJI", "BŁYSKAWICZNY EKSPORT PDF",
 ];
 
@@ -73,7 +73,7 @@ export default function LandingPage() {
               <span className="text-xs uppercase tracking-[.18em] font-bold text-accent block mb-4">Cała Polska · Platforma SaaS dla wynajmu</span>
               <h1 className="font-display uppercase text-5xl md:text-7xl lg:text-[80px] leading-[0.92] tracking-tight">
                 <span className="ln"><span>Najem bez chaosu</span></span>
-                <span className="ln"><span>i bez prawnika.</span></span>
+                <span className="ln"><span>i bez papierologii.</span></span>
               </h1>
               <p className="mt-8 text-lg md:text-xl text-ink/80 max-w-xl leading-relaxed d1-fade">
                 Wszystkie dokumenty najmu i protokoły wygenerowane jako gotowy PDF w kilka minut.
@@ -141,15 +141,19 @@ export default function LandingPage() {
       {/* PRICING */}
       <section id="cennik" className="py-24 md:py-32 bg-cream border-t border-ink/10">
         <div className="max-w-6xl mx-auto px-6">
-          <div className="text-center max-w-xl mx-auto mb-16">
-            <span className="text-xs uppercase tracking-[.18em] font-bold text-accent block mb-3">Subskrypcja SaaS</span>
-            <h2 className="font-display uppercase text-4xl md:text-5xl">Wybierz plan dla siebie</h2>
+          <div className="text-center max-w-xl mx-auto mb-10">
+            <span className="text-xs uppercase tracking-[.18em] font-bold text-accent block mb-3">Plany w przygotowaniu</span>
+            <h2 className="font-display uppercase text-4xl md:text-5xl">Plany na przyszłość</h2>
+          </div>
+          <div className="max-w-2xl mx-auto mb-12 p-4 rounded border border-accent/30 bg-accent/10 text-sm text-center text-ink/80" data-testid="pricing-beta-notice">
+            Obecnie aplikacja działa w <strong>bezpłatnej wersji testowej</strong>. Poniższe plany są dopiero planowane,
+            nie są jeszcze dostępne i nie pobieramy za nie żadnych opłat.
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
             <div className="p-8 bg-ground rounded border border-ink/15 flex flex-col justify-between" data-testid="plan-starter">
               <div>
                 <span className="text-xs uppercase tracking-widest font-bold text-ink/60">Właściciel</span>
-                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">49 PLN <span className="text-base font-normal">/miesiąc</span></div>
+                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">49 PLN <span className="text-base font-normal">/miesiąc (planowana cena)</span></div>
                 <p className="text-xs text-ink/70 mb-6">Dla osób prywatnych wynajmujących do 3 mieszkań.</p>
                 <ul className="space-y-3 text-sm text-ink/85 border-t border-ink/10 pt-6">
                   <li>✓ Nielimitowane umowy najmu PDF</li>
@@ -157,23 +161,23 @@ export default function LandingPage() {
                   <li>✓ Potwierdzenia kaucji i rozliczenia mediów</li>
                 </ul>
               </div>
-              <Link to="/logowanie" data-testid="plan-starter-cta" className="mt-8 block text-center border border-ink text-ink text-xs uppercase tracking-[.14em] font-bold py-3.5 rounded hover:bg-ink hover:text-ground transition-colors">Wybierz plan</Link>
+              <Link to="/logowanie" data-testid="plan-starter-cta" className="mt-8 block text-center border border-ink text-ink text-xs uppercase tracking-[.14em] font-bold py-3.5 rounded hover:bg-ink hover:text-ground transition-colors">Wypróbuj bezpłatnie</Link>
             </div>
             <div className="p-8 bg-ink text-ground rounded border border-ink flex flex-col justify-between shadow-xl" data-testid="plan-pro">
               <div>
                 <div className="flex justify-between items-center">
                   <span className="text-xs uppercase tracking-widest font-bold text-accent">Agencja &amp; Pro</span>
-                  <span className="text-[10px] uppercase font-bold tracking-wider bg-accent text-white px-2.5 py-1 rounded">Popularny</span>
+                  <span className="text-[10px] uppercase font-bold tracking-wider bg-accent text-white px-2.5 py-1 rounded">W planach</span>
                 </div>
-                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">199 PLN <span className="text-base font-normal text-ground/70">/miesiąc</span></div>
+                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">199 PLN <span className="text-base font-normal text-ground/70">/miesiąc (planowana cena)</span></div>
                 <p className="text-xs text-ground/70 mb-6">Dla biur nieruchomości i inwestorów z dużym portfelem.</p>
                 <ul className="space-y-3 text-sm text-ground/85 border-t border-ground/15 pt-6">
-                  <li>✓ Nielimitowani agenci i lokale</li>
-                  <li>✓ Własne logo na dokumentach PDF</li>
-                  <li>✓ Priorytetowe wsparcie i masowy eksport</li>
+                  <li>✓ Nielimitowani agenci i lokale (w planach)</li>
+                  <li>✓ Własne logo na dokumentach PDF (w planach)</li>
+                  <li>✓ Priorytetowe wsparcie i masowy eksport (w planach)</li>
                 </ul>
               </div>
-              <Link to="/logowanie" data-testid="plan-pro-cta" className="mt-8 block text-center bg-accent text-white text-xs uppercase tracking-[.14em] font-bold py-3.5 rounded hover:bg-accent-dark transition-colors">Rozpocznij test pro</Link>
+              <Link to="/logowanie" data-testid="plan-pro-cta" className="mt-8 block text-center bg-accent text-white text-xs uppercase tracking-[.14em] font-bold py-3.5 rounded hover:bg-accent-dark transition-colors">Wypróbuj bezpłatnie</Link>
             </div>
           </div>
         </div>
@@ -184,7 +188,7 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-6">
           <div className="p-8 rounded border border-dashed border-ink/25 text-center bg-cream/50" data-testid="proof-placeholder">
             <span className="text-xs uppercase tracking-[.18em] font-bold text-ink/60 block mb-2">Opinie pierwszych użytkowników</span>
-            <p className="text-sm text-ink/70 font-medium">Opinie z wdrożeń pilotażowych w polskich agencjach pojawią się tutaj po zakończeniu fazy beta.</p>
+            <p className="text-sm text-ink/70 font-medium">Zbieramy opinie od pierwszych użytkowników wersji testowej. Chcesz pomóc? Napisz do nas: kontakt@lokumpdf.pl.</p>
           </div>
         </div>
       </section>
@@ -195,7 +199,7 @@ export default function LandingPage() {
           <div className="text-center mb-12">
             <span className="text-xs uppercase tracking-[.18em] font-bold text-accent block mb-3">Zacznij zarabiać na najmie</span>
             <h2 className="font-display uppercase text-4xl md:text-5xl">Dołącz do wczesnego dostępu</h2>
-            <p className="mt-4 text-sm text-ground/70 max-w-lg mx-auto">Wypełnij krótki formularz · otrzymasz dostęp do wersji testowej oraz zniżkę na start.</p>
+            <p className="mt-4 text-sm text-ground/70 max-w-lg mx-auto">Wypełnij krótki formularz · otrzymasz dostęp do wersji testowej.</p>
           </div>
           <form onSubmit={submitLead} data-testid="lead-form" className="bg-coal p-8 md:p-10 rounded-lg border border-ground/10 space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -219,6 +223,10 @@ export default function LandingPage() {
             <button type="submit" disabled={sending} data-testid="lead-submit-button" className="w-full bg-accent text-white font-display uppercase tracking-wider text-base py-4 rounded hover:bg-accent-dark transition-colors disabled:opacity-50">
               {sending ? "Wysyłanie..." : "Uzyskaj dostęp do aplikacji"}
             </button>
+            <p className="text-xs text-ground/60 leading-relaxed text-center" data-testid="lead-privacy-note">
+              Wysyłając formularz, przekazujesz swoje dane, aby otrzymać odpowiedź na zgłoszenie. Szczegóły w{" "}
+              <Link to="/polityka-prywatnosci" className="underline hover:text-ground">polityce prywatności</Link>.
+            </p>
           </form>
         </div>
       </section>
@@ -227,6 +235,11 @@ export default function LandingPage() {
       <footer className="py-12 bg-night text-ground/60 border-t border-ground/10 text-xs">
         <div className="max-w-6xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4">
           <div className="font-display uppercase text-sm text-ground">LOKUM.PDF · SAAS DLA NAJMU W POLSCE</div>
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2" data-testid="footer-links">
+            <Link to="/regulamin" className="hover:text-ground transition-colors">Regulamin</Link>
+            <Link to="/polityka-prywatnosci" className="hover:text-ground transition-colors">Polityka prywatności</Link>
+            <a href="mailto:kontakt@lokumpdf.pl" className="hover:text-ground transition-colors">kontakt@lokumpdf.pl</a>
+          </div>
           <div>Wszystkie prawa zastrzeżone. Proste generowanie umów i protokołów PDF.</div>
         </div>
       </footer>
