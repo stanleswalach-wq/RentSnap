@@ -7,6 +7,7 @@ export default function AuthPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { login, register } = useAuth();
@@ -15,6 +16,10 @@ export default function AuthPage() {
   const submit = async (e) => {
     e.preventDefault();
     setError("");
+    if (mode === "register" && !accepted) {
+      setError("Aby założyć konto, zaakceptuj regulamin i zapoznaj się z polityką prywatności.");
+      return;
+    }
     setBusy(true);
     try {
       if (mode === "register") await register(name, email, password);
@@ -90,12 +95,12 @@ export default function AuthPage() {
             <div>
               <label className="block text-xs uppercase tracking-wider font-semibold text-ink/70 mb-1.5">Hasło</label>
               <input required type="password" minLength={6} data-testid="auth-password-input" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="min. 6 znaków" className="w-full bg-white border border-ink/20 rounded px-4 py-3 text-sm focus:outline-none focus:border-accent transition-colors" />
-              
-              {/* Tutaj dodany link do resetowania hasła - widoczny tylko w trybie logowania */}
+
+              {/* Link do resetowania hasła - widoczny tylko w trybie logowania */}
               {mode === "login" && (
                 <div className="mt-1.5 text-right">
-                  <Link 
-                    to="/forgot-password" 
+                  <Link
+                    to="/forgot-password"
                     className="text-xs font-semibold text-ink/60 hover:text-accent transition-colors"
                   >
                     Zapomniałeś hasła?
@@ -104,8 +109,28 @@ export default function AuthPage() {
               )}
             </div>
 
+            {/* Zgoda na regulamin i politykę prywatności - tylko przy rejestracji, domyślnie niezaznaczona */}
+            {mode === "register" && (
+              <label className="flex items-start gap-3 text-xs text-ink/70 leading-relaxed cursor-pointer" data-testid="auth-terms-label">
+                <input
+                  type="checkbox"
+                  required
+                  checked={accepted}
+                  onChange={(e) => setAccepted(e.target.checked)}
+                  data-testid="auth-terms-checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-accent"
+                />
+                <span>
+                  Oświadczam, że mam ukończone 18 lat, akceptuję{" "}
+                  <Link to="/regulamin" target="_blank" rel="noopener noreferrer" className="underline hover:text-accent">regulamin</Link>{" "}
+                  i zapoznałem(-am) się z{" "}
+                  <Link to="/polityka-prywatnosci" target="_blank" rel="noopener noreferrer" className="underline hover:text-accent">polityką prywatności</Link>.
+                </span>
+              </label>
+            )}
+
             {error && <div className="text-sm text-accent font-medium bg-accent/10 border border-accent/30 rounded px-4 py-2.5" data-testid="auth-error">{error}</div>}
-            
+
             <button type="submit" disabled={busy} data-testid="auth-submit-button" className="w-full bg-accent text-white font-display uppercase tracking-wider text-base py-4 rounded hover:bg-accent-dark transition-colors disabled:opacity-50">
               {busy ? "Chwileczkę..." : mode === "register" ? "Utwórz konto i otwórz panel" : "Zaloguj się"}
             </button>
