@@ -81,7 +81,7 @@ export default function PolitykaPrywatnosci() {
             <li>Vercel – hosting strony internetowej,</li>
             <li>Railway – hosting serwera aplikacji (region UE: Amsterdam, Holandia),</li>
             <li>MongoDB Atlas – baza danych (region UE: Frankfurt, Niemcy),</li>
-            <li>Resend – wysyłka wiadomości e-mail, np. resetowania hasła (region UE, Irlandia),</li>
+            <li>Resend – wysyłka wiadomości e-mail, np. resetowania hasła (przetwarzanie może odbywać się w USA),</li>
             <li>OVHcloud – rejestracja domeny i przekierowanie poczty,</li>
             <li>Google – obsługa skrzynki, na którą trafia korespondencja wysyłana na adres kontaktowy.</li>
           </ul>
@@ -100,9 +100,10 @@ export default function PolitykaPrywatnosci() {
         <section className="space-y-3">
           <h2 className="font-semibold text-lg">6. Przekazywanie danych poza Europejski Obszar Gospodarczy</h2>
           <p>
-            Baza danych i serwer aplikacji działają w państwach Unii Europejskiej (Niemcy, Holandia), a wiadomości e-mail są
-            wysyłane z infrastruktury w Irlandii. Dostawcy wymienieni w punkcie 4 to jednak w części firmy z siedzibą w USA, których
-            personel może mieć dostęp do danych także spoza EOG. Odbywa się to z wykorzystaniem mechanizmów przewidzianych w RODO,
+            Baza danych i serwer aplikacji działają w państwach Unii Europejskiej (Niemcy, Holandia). Dostawcy wymienieni
+            w punkcie 4 to jednak w części firmy z siedzibą w USA, a dane przekazywane do usługi wysyłki e-mail (adres e-mail
+            i treść wiadomości) mogą być przetwarzane w USA. Personel pozostałych dostawców może mieć również dostęp do danych
+            spoza EOG. Odbywa się to z wykorzystaniem mechanizmów przewidzianych w RODO,
             takich jak standardowe klauzule umowne lub decyzja o odpowiednim stopniu ochrony, zgodnie z warunkami przetwarzania
             danych publikowanymi przez tych dostawców.
           </p>
