@@ -271,15 +271,21 @@ async def create_lead(data: LeadIn):
 
 class PropertyIn(BaseModel):
     address: str
+    city: Optional[str] = ""
+    area: Optional[str] = ""
     tenant: Optional[str] = ""
     rent: Optional[str] = "0"
+    deposit: Optional[str] = ""
 
 class PropertyOut(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str
     address: str
+    city: str = ""
+    area: str = ""
     tenant: str
     rent: str
+    deposit: str = ""
     created_at: str
 
 @api_router.get("/properties", response_model=List[PropertyOut])
@@ -295,8 +301,11 @@ async def create_property(data: PropertyIn, user: dict = Depends(get_current_use
         "id": str(uuid.uuid4()),
         "user_id": user["id"],
         "address": data.address.strip(),
+        "city": (data.city or "").strip(),
+        "area": (data.area or "").strip(),
         "tenant": data.tenant.strip() if data.tenant else "Brak najemcy",
         "rent": data.rent.strip() if data.rent else "0",
+        "deposit": (data.deposit or "").strip(),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.properties.insert_one(doc)
@@ -308,6 +317,32 @@ async def delete_property(prop_id: str, user: dict = Depends(get_current_user)):
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Nie znaleziono lokalu")
     return {"ok": True}
+
+# ---------------- Landlord profile ----------------
+
+class ProfileIn(BaseModel):
+    name: Optional[str] = ""
+    id_number: Optional[str] = ""
+    city: Optional[str] = ""
+
+@api_router.get("/profile")
+async def get_profile(user: dict = Depends(get_current_user)):
+    doc = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0, "user_id": 0}) or {}
+    return {
+        "name": doc.get("name", ""),
+        "id_number": doc.get("id_number", ""),
+        "city": doc.get("city", ""),
+    }
+
+@api_router.put("/profile")
+async def save_profile(data: ProfileIn, user: dict = Depends(get_current_user)):
+    fields = {
+        "name": (data.name or "").strip()[:200],
+        "id_number": (data.id_number or "").strip()[:100],
+        "city": (data.city or "").strip()[:100],
+    }
+    await db.profiles.update_one({"user_id": user["id"]}, {"$set": fields}, upsert=True)
+    return fields
 
 # ---------------- PDF generators ----------------
 

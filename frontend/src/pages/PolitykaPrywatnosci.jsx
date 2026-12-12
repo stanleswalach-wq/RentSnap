@@ -35,7 +35,12 @@ export default function PolitykaPrywatnosci() {
               Okres: do usunięcia konta.
             </li>
             <li>
-              <strong>Lista lokali</strong> (adres lokalu, imię i nazwisko najemcy, wysokość czynszu), które użytkownik sam wpisuje.
+              <strong>Profil wynajmującego</strong> (imię i nazwisko lub nazwa, miejscowość oraz opcjonalnie identyfikator, np. numer PESEL),
+              które użytkownik sam wpisuje, aby były podstawiane do dokumentów. Cel: wygoda korzystania z usługi. Podstawa:
+              wykonanie umowy. Okres: do usunięcia konta. Identyfikator jest dobrowolny i można go nie zapisywać.
+            </li>
+            <li>
+              <strong>Lista lokali</strong> (adres, miejscowość, metraż, imię i nazwisko najemcy, wysokość czynszu i kaucji), które użytkownik sam wpisuje.
               Cel: świadczenie usługi. Podstawa: wykonanie umowy. Okres: do usunięcia konta.
               W zakresie danych osób trzecich (np. najemców) zob. punkt 5.
             </li>

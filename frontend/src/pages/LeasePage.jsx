@@ -3,6 +3,8 @@ import { FileText } from "lucide-react";
 import { Field, TextInput, SectionTitle, PresetChips } from "@/components/FormBits";
 import SignatureField from "@/components/SignatureField";
 import { downloadPdf } from "@/lib/pdf";
+import PropertyPicker from "@/components/PropertyPicker";
+import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
 
 const ID_PRESETS = [
   { label: "PESEL", value: "PESEL: " },
@@ -49,6 +51,32 @@ export default function LeasePage() {
   const [landlordSig, setLandlordSig] = useState(null);
   const [tenantSig, setTenantSig] = useState(null);
   const [busy, setBusy] = useState(false);
+  const { profile, properties } = useSavedData();
+
+  // Dane wynajmującego i dzisiejsza data uzupełniają się same (tylko puste pola)
+  useEffect(() => {
+    if (!profile) return;
+    setF((prev) => ({
+      ...prev,
+      landlord_name: prev.landlord_name || profile.name || "",
+      landlord_id: prev.landlord_id || profile.id_number || "",
+      city: prev.city || profile.city || "",
+      date: prev.date || todayPl(),
+    }));
+  }, [profile]);
+
+  // Wybór zapisanego lokalu uzupełnia adres, miejscowość, metraż, najemcę, czynsz i kaucję
+  const pickProperty = (p) => {
+    setF((prev) => ({
+      ...prev,
+      address: p.address || prev.address,
+      city: p.city || prev.city,
+      area: p.area || prev.area,
+      tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
+      rent_amount: hasValue(p.rent) ? p.rent : prev.rent_amount,
+      deposit_amount: p.deposit || prev.deposit_amount,
+    }));
+  };
 
   useEffect(() => {
     try {
@@ -111,6 +139,8 @@ export default function LeasePage() {
       <p className="text-sm text-ink/60 mb-8">Zwykła lub najem okazjonalny — z klauzulami chroniącymi właściciela.</p>
 
       <div className="bg-white border border-ink/10 rounded p-6 space-y-5">
+        <PropertyPicker properties={properties} onPick={pickProperty} />
+
         <Field label="Rodzaj umowy najmu">
           <select data-testid="lease-type-select" value={occasional ? "1" : "0"} onChange={(e) => setOccasional(e.target.value === "1")} className="w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent">
             <option value="0">Umowa Najmu Zwykła</option>

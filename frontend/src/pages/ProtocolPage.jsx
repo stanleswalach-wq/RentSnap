@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ClipboardCheck, ImagePlus, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { Field, TextInput, SectionTitle, PresetChips } from "@/components/FormBits";
 import SignatureField from "@/components/SignatureField";
 import { downloadPdf } from "@/lib/pdf";
+import PropertyPicker from "@/components/PropertyPicker";
+import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
 
 const ID_PRESETS = [
   { label: "PESEL", value: "PESEL: " },
@@ -33,6 +35,28 @@ export default function ProtocolPage() {
   const [landlordSig, setLandlordSig] = useState(null);
   const [tenantSig, setTenantSig] = useState(null);
   const [busy, setBusy] = useState(false);
+  const { profile, properties } = useSavedData();
+
+  useEffect(() => {
+    if (!profile) return;
+    setF((prev) => ({
+      ...prev,
+      landlord_name: prev.landlord_name || profile.name || "",
+      landlord_id: prev.landlord_id || profile.id_number || "",
+      city: prev.city || profile.city || "",
+      date: prev.date || todayPl(),
+    }));
+  }, [profile]);
+
+  const pickProperty = (p) => {
+    setF((prev) => ({
+      ...prev,
+      address: p.address || prev.address,
+      city: p.city || prev.city,
+      area: p.area || prev.area,
+      tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
+    }));
+  };
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
@@ -81,6 +105,7 @@ export default function ProtocolPage() {
       <div className="bg-white border border-ink/10 rounded p-6 space-y-5">
         {step === 0 && (
           <>
+            <PropertyPicker properties={properties} onPick={pickProperty} />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field label="Miejscowość"><TextInput testid="proto-city" value={f.city} onChange={set("city")} placeholder="Warszawa" /></Field>
               <Field label="Data"><TextInput testid="proto-date" value={f.date} onChange={set("date")} placeholder="01.03.2026" /></Field>

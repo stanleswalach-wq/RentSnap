@@ -1,37 +1,55 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { toast } from "sonner";
-import { Building2, Plus, Trash2 } from "lucide-react";
+import { Building2, Plus, Trash2, Save } from "lucide-react";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { formatApiError } from "@/context/AuthContext";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const EMPTY_FORM = { address: "", city: "", area: "", tenant: "", rent: "", deposit: "" };
 
 export default function PropertiesPage() {
   const [properties, setProperties] = useState([]);
-  const [form, setForm] = useState({ address: "", tenant: "", rent: "" });
+  const [form, setForm] = useState(EMPTY_FORM);
   const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState({ name: "", id_number: "", city: "" });
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const load = () =>
     axios.get(`${API}/properties`, { withCredentials: true })
-      .then((res) => {
-        // Zabezpieczenie: upewniamy się, że to co przyszło z backendu to tablica
-        setProperties(Array.isArray(res.data) ? res.data : []);
-      })
+      .then((res) => setProperties(Array.isArray(res.data) ? res.data : []))
       .catch(() => {
         toast.error("Nie udało się wczytać lokali");
-        setProperties([]); // W razie błędu ustawiamy pustą tablicę, żeby uniknąć crasha
+        setProperties([]);
       })
       .finally(() => setLoading(false));
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    axios.get(`${API}/profile`, { withCredentials: true })
+      .then((res) => setProfile({ name: "", id_number: "", city: "", ...(res.data || {}) }))
+      .catch(() => {});
+  }, []);
+
+  const saveProfile = async (e) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      await axios.put(`${API}/profile`, profile, { withCredentials: true });
+      toast.success("Twoje dane zapisane. Będą podstawiane do dokumentów.");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail));
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const addProperty = async (e) => {
     e.preventDefault();
     try {
       await axios.post(`${API}/properties`, form, { withCredentials: true });
       toast.success("Lokal dodany do teczki.");
-      setForm({ address: "", tenant: "", rent: "" });
+      setForm(EMPTY_FORM);
       load();
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
@@ -48,19 +66,39 @@ export default function PropertiesPage() {
     }
   };
 
-  // Dodatkowe zabezpieczenie przed mapowaniem na czymś, co nie jest tablicą
   const safeProperties = Array.isArray(properties) ? properties : [];
+  const setF = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   return (
     <div data-testid="properties-page">
       <SectionTitle>Wirtualna Teczka Nieruchomości</SectionTitle>
-      <p className="text-sm text-ink/60 mb-8">Zarządzaj swoimi lokalami i najemcami w jednym miejscu.</p>
+      <p className="text-sm text-ink/60 mb-8">Zapisz swoje dane i lokale raz. Umowa i protokół uzupełnią je same.</p>
+
+      <form onSubmit={saveProfile} data-testid="profile-form" className="bg-white border border-ink/10 rounded p-6 mb-8">
+        <h3 className="font-display uppercase text-base mb-1">Moje dane (Wynajmujący)</h3>
+        <p className="text-xs text-ink/60 mb-4">
+          Te dane będą wstawiane do umów i protokołów. Identyfikator (np. PESEL) jest opcjonalny. Jeśli nie chcesz go
+          zapisywać na koncie, zostaw to pole puste i wpisuj go przy dokumencie.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <Field label="Imię i nazwisko / Firma"><TextInput testid="profile-name" value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} /></Field>
+          <Field label="Identyfikator (opcjonalnie)"><TextInput testid="profile-id" placeholder="np. PESEL: ..." value={profile.id_number} onChange={(e) => setProfile({ ...profile, id_number: e.target.value })} /></Field>
+          <Field label="Miejscowość (domyślna)"><TextInput testid="profile-city" placeholder="Warszawa" value={profile.city} onChange={(e) => setProfile({ ...profile, city: e.target.value })} /></Field>
+        </div>
+        <button type="submit" disabled={savingProfile} data-testid="profile-save-button" className="mt-5 inline-flex items-center gap-2 bg-ink text-ground text-xs uppercase tracking-wider font-bold px-6 py-3 rounded hover:bg-coal transition-colors disabled:opacity-50">
+          <Save size={15} /> {savingProfile ? "Zapisywanie..." : "Zapisz moje dane"}
+        </button>
+      </form>
 
       <form onSubmit={addProperty} data-testid="property-form" className="bg-white border border-ink/10 rounded p-6 mb-8">
+        <h3 className="font-display uppercase text-base mb-4">Dodaj lokal</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Field label="Adres lokalu" testid="prop-address"><TextInput required testid="prop-address-input" placeholder="np. Warszawa, Mokotów 12/4" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
-          <Field label="Najemca" testid="prop-tenant"><TextInput testid="prop-tenant-input" placeholder="Imię i nazwisko" value={form.tenant} onChange={(e) => setForm({ ...form, tenant: e.target.value })} /></Field>
-          <Field label="Czynsz (PLN)" testid="prop-rent"><TextInput testid="prop-rent-input" placeholder="2500" value={form.rent} onChange={(e) => setForm({ ...form, rent: e.target.value })} /></Field>
+          <Field label="Adres lokalu" testid="prop-address"><TextInput required testid="prop-address-input" placeholder="np. ul. Przykładowa 12/4" value={form.address} onChange={setF("address")} /></Field>
+          <Field label="Miejscowość" testid="prop-city"><TextInput testid="prop-city-input" placeholder="Warszawa" value={form.city} onChange={setF("city")} /></Field>
+          <Field label="Metraż (m²)" testid="prop-area"><TextInput testid="prop-area-input" placeholder="45" value={form.area} onChange={setF("area")} /></Field>
+          <Field label="Najemca" testid="prop-tenant"><TextInput testid="prop-tenant-input" placeholder="Imię i nazwisko" value={form.tenant} onChange={setF("tenant")} /></Field>
+          <Field label="Czynsz (PLN)" testid="prop-rent"><TextInput testid="prop-rent-input" placeholder="2500" value={form.rent} onChange={setF("rent")} /></Field>
+          <Field label="Kaucja (PLN)" testid="prop-deposit"><TextInput testid="prop-deposit-input" placeholder="2500" value={form.deposit} onChange={setF("deposit")} /></Field>
         </div>
         <button type="submit" data-testid="prop-add-button" className="mt-5 inline-flex items-center gap-2 bg-ink text-ground text-xs uppercase tracking-wider font-bold px-6 py-3 rounded hover:bg-coal transition-colors">
           <Plus size={15} /> Dodaj lokal
@@ -81,8 +119,12 @@ export default function PropertiesPage() {
                 <Building2 size={20} className="text-accent" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="font-semibold text-sm truncate">{p.address}</div>
-                <div className="text-xs text-ink/60 mt-0.5 font-mono-num">Najemca: {p.tenant} · Czynsz: {p.rent} PLN</div>
+                <div className="font-semibold text-sm truncate">{p.address}{p.city ? `, ${p.city}` : ""}</div>
+                <div className="text-xs text-ink/60 mt-0.5 font-mono-num">
+                  Najemca: {p.tenant} · Czynsz: {p.rent} PLN
+                  {p.deposit ? ` · Kaucja: ${p.deposit} PLN` : ""}
+                  {p.area ? ` · ${p.area} m²` : ""}
+                </div>
               </div>
               <button onClick={() => removeProperty(p.id)} data-testid={`property-delete-${p.id}`} className="text-ink/40 hover:text-accent transition-colors p-2" aria-label="Usuń lokal">
                 <Trash2 size={17} />
