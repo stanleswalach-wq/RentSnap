@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { toast } from "sonner";
-import { Building2, Plus, Trash2, Save } from "lucide-react";
+import { Building2, Plus, Trash2, Save, Pencil, X } from "lucide-react";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { formatApiError } from "@/context/AuthContext";
 
@@ -22,6 +22,7 @@ const EMPTY_FORM = { address: "", city: "", area: "", tenant: "", rent: "", depo
 export default function PropertiesPage() {
   const [properties, setProperties] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState({ name: "", id_number: "", city: "" });
   const [idType, setIdType] = useState("PESEL");
@@ -68,19 +69,44 @@ export default function PropertiesPage() {
   const addProperty = async (e) => {
     e.preventDefault();
     try {
-      await axios.post(`${API}/properties`, form, { withCredentials: true });
-      toast.success("Lokal dodany do teczki.");
+      if (editingId) {
+        await axios.put(`${API}/properties/${editingId}`, form, { withCredentials: true });
+        toast.success("Zmiany zapisane.");
+      } else {
+        await axios.post(`${API}/properties`, form, { withCredentials: true });
+        toast.success("Lokal dodany do teczki.");
+      }
       setForm(EMPTY_FORM);
+      setEditingId(null);
       load();
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
     }
   };
 
+  const startEdit = (p) => {
+    setForm({
+      address: p.address || "",
+      city: p.city || "",
+      area: p.area || "",
+      tenant: p.tenant && p.tenant !== "Brak najemcy" ? p.tenant : "",
+      rent: p.rent && p.rent !== "0" ? p.rent : "",
+      deposit: p.deposit || "",
+    });
+    setEditingId(p.id);
+    document.querySelector('[data-testid="property-form"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const cancelEdit = () => {
+    setForm(EMPTY_FORM);
+    setEditingId(null);
+  };
+
   const removeProperty = async (id) => {
     try {
       await axios.delete(`${API}/properties/${id}`, { withCredentials: true });
       toast.success("Lokal usunięty.");
+      if (editingId === id) cancelEdit();
       setProperties((p) => (Array.isArray(p) ? p.filter((x) => x.id !== id) : []));
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
@@ -125,7 +151,7 @@ export default function PropertiesPage() {
       </form>
 
       <form onSubmit={addProperty} data-testid="property-form" className="bg-white border border-ink/10 rounded p-6 mb-8">
-        <h3 className="font-display uppercase text-base mb-4">Dodaj lokal</h3>
+        <h3 className="font-display uppercase text-base mb-4">{editingId ? "Edytuj lokal" : "Dodaj lokal"}</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Field label="Adres lokalu" testid="prop-address"><TextInput required testid="prop-address-input" placeholder="np. ul. Przykładowa 12/4" value={form.address} onChange={setF("address")} /></Field>
           <Field label="Miejscowość" testid="prop-city"><TextInput testid="prop-city-input" placeholder="Warszawa" value={form.city} onChange={setF("city")} /></Field>
@@ -134,9 +160,16 @@ export default function PropertiesPage() {
           <Field label="Czynsz (PLN)" testid="prop-rent"><TextInput testid="prop-rent-input" placeholder="2500" value={form.rent} onChange={setF("rent")} /></Field>
           <Field label="Kaucja (PLN)" testid="prop-deposit"><TextInput testid="prop-deposit-input" placeholder="2500" value={form.deposit} onChange={setF("deposit")} /></Field>
         </div>
-        <button type="submit" data-testid="prop-add-button" className="mt-5 inline-flex items-center gap-2 bg-ink text-ground text-xs uppercase tracking-wider font-bold px-6 py-3 rounded hover:bg-coal transition-colors">
-          <Plus size={15} /> Dodaj lokal
-        </button>
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <button type="submit" data-testid="prop-add-button" className="inline-flex items-center gap-2 bg-ink text-ground text-xs uppercase tracking-wider font-bold px-6 py-3 rounded hover:bg-coal transition-colors">
+            {editingId ? <><Save size={15} /> Zapisz zmiany</> : <><Plus size={15} /> Dodaj lokal</>}
+          </button>
+          {editingId && (
+            <button type="button" onClick={cancelEdit} data-testid="prop-cancel-edit" className="inline-flex items-center gap-2 border border-ink/30 text-ink text-xs uppercase tracking-wider font-bold px-6 py-3 rounded hover:border-ink transition-colors">
+              <X size={15} /> Anuluj
+            </button>
+          )}
+        </div>
       </form>
 
       {loading ? (
@@ -160,7 +193,10 @@ export default function PropertiesPage() {
                   {p.area ? ` · ${p.area} m²` : ""}
                 </div>
               </div>
-              <button onClick={() => removeProperty(p.id)} data-testid={`property-delete-${p.id}`} className="text-ink/40 hover:text-accent transition-colors p-2" aria-label="Usuń lokal">
+              <button type="button" onClick={() => startEdit(p)} data-testid={`property-edit-${p.id}`} className="text-ink/40 hover:text-accent transition-colors p-2" aria-label="Edytuj lokal">
+                <Pencil size={17} />
+              </button>
+              <button type="button" onClick={() => removeProperty(p.id)} data-testid={`property-delete-${p.id}`} className="text-ink/40 hover:text-accent transition-colors p-2" aria-label="Usuń lokal">
                 <Trash2 size={17} />
               </button>
             </div>

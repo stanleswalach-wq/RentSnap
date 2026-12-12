@@ -401,6 +401,28 @@ async def create_property(data: PropertyIn, user: dict = Depends(get_current_use
     await db.properties.insert_one(doc)
     return {k: v for k, v in doc.items() if k != "user_id"}
 
+@api_router.put("/properties/{prop_id}", response_model=PropertyOut)
+async def update_property(prop_id: str, data: PropertyIn, user: dict = Depends(get_current_user)):
+    if not data.address.strip():
+        raise HTTPException(status_code=400, detail="Adres lokalu jest wymagany")
+    fields = {
+        "address": data.address.strip(),
+        "city": (data.city or "").strip(),
+        "area": (data.area or "").strip(),
+        "tenant": data.tenant.strip() if data.tenant and data.tenant.strip() else "Brak najemcy",
+        "rent": data.rent.strip() if data.rent and data.rent.strip() else "0",
+        "deposit": (data.deposit or "").strip(),
+    }
+    result = await db.properties.find_one_and_update(
+        {"id": prop_id, "user_id": user["id"]},
+        {"$set": fields},
+        projection={"_id": 0, "user_id": 0},
+        return_document=True,
+    )
+    if not result:
+        raise HTTPException(status_code=404, detail="Nie znaleziono lokalu")
+    return result
+
 @api_router.delete("/properties/{prop_id}")
 async def delete_property(prop_id: str, user: dict = Depends(get_current_user)):
     result = await db.properties.delete_one({"id": prop_id, "user_id": user["id"]})
