@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import PasswordChecklist from '@/components/PasswordChecklist';
+import { passwordProblem } from '@/lib/validation';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -18,8 +20,9 @@ export default function ResetPassword() {
     setMessage('');
     setError('');
 
-    if (password.length < 6) {
-      setError('Hasło musi mieć min. 6 znaków.');
+    const pwProblem = passwordProblem(password);
+    if (pwProblem) {
+      setError(pwProblem);
       return;
     }
     if (password !== password2) {
@@ -87,12 +90,12 @@ export default function ResetPassword() {
                 id="password"
                 type="password"
                 required
-                minLength={6}
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-indigo-500 sm:text-sm"
               />
+              <PasswordChecklist password={password} />
             </div>
 
             <div>
@@ -103,7 +106,6 @@ export default function ResetPassword() {
                 id="password2"
                 type="password"
                 required
-                minLength={6}
                 autoComplete="new-password"
                 value={password2}
                 onChange={(e) => setPassword2(e.target.value)}

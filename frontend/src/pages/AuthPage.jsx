@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth, formatApiError } from "@/context/AuthContext";
+import PasswordChecklist from "@/components/PasswordChecklist";
+import { emailProblem, passwordProblem } from "@/lib/validation";
 
 export default function AuthPage() {
   const [mode, setMode] = useState("register");
@@ -10,6 +12,7 @@ export default function AuthPage() {
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [emailTouched, setEmailTouched] = useState(false);
   const { login, register } = useAuth();
   const navigate = useNavigate();
 
@@ -19,6 +22,19 @@ export default function AuthPage() {
     if (mode === "register" && !accepted) {
       setError("Aby założyć konto, zaakceptuj regulamin i zapoznaj się z polityką prywatności.");
       return;
+    }
+    if (mode === "register") {
+      const eProblem = emailProblem(email);
+      if (eProblem) {
+        setEmailTouched(true);
+        setError(eProblem.message);
+        return;
+      }
+      const pProblem = passwordProblem(password);
+      if (pProblem) {
+        setError(pProblem);
+        return;
+      }
     }
     setBusy(true);
     try {
@@ -90,11 +106,28 @@ export default function AuthPage() {
             )}
             <div>
               <label className="block text-xs uppercase tracking-wider font-semibold text-ink/70 mb-1.5">Adres e-mail</label>
-              <input required type="email" data-testid="auth-email-input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="jan@domena.pl" className="w-full bg-white border border-ink/20 rounded px-4 py-3 text-sm focus:outline-none focus:border-accent transition-colors" />
+              <input required type="email" data-testid="auth-email-input" value={email} onChange={(e) => setEmail(e.target.value)} onBlur={() => setEmailTouched(true)} placeholder="jan@domena.pl" className="w-full bg-white border border-ink/20 rounded px-4 py-3 text-sm focus:outline-none focus:border-accent transition-colors" />
+              {mode === "register" && emailTouched && emailProblem(email) && (
+                <div className="mt-1.5 text-xs text-accent font-medium" data-testid="auth-email-hint">
+                  {emailProblem(email).message}
+                  {emailProblem(email).suggestion && (
+                    <button
+                      type="button"
+                      data-testid="auth-email-fix"
+                      onClick={() => setEmail(email.trim().split("@")[0] + "@" + emailProblem(email).suggestion)}
+                      className="ml-2 underline font-semibold"
+                    >
+                      Popraw na @{emailProblem(email).suggestion}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs uppercase tracking-wider font-semibold text-ink/70 mb-1.5">Hasło</label>
-              <input required type="password" minLength={6} data-testid="auth-password-input" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="min. 6 znaków" className="w-full bg-white border border-ink/20 rounded px-4 py-3 text-sm focus:outline-none focus:border-accent transition-colors" />
+              <input required type="password" data-testid="auth-password-input" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "register" ? "min. 8 znaków" : "Twoje hasło"} autoComplete={mode === "register" ? "new-password" : "current-password"} className="w-full bg-white border border-ink/20 rounded px-4 py-3 text-sm focus:outline-none focus:border-accent transition-colors" />
+
+              {mode === "register" && <PasswordChecklist password={password} />}
 
               {/* Link do resetowania hasła - widoczny tylko w trybie logowania */}
               {mode === "login" && (

@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import urllib.request
 import uuid
 import logging
@@ -145,6 +146,77 @@ class RegisterIn(BaseModel):
     email: str
     password: str
 
+# ---- Walidacja e-maila i hasła ----
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+
+POPULAR_EMAIL_DOMAINS = [
+    "gmail.com", "wp.pl", "o2.pl", "onet.pl", "onet.eu", "interia.pl", "interia.eu", "op.pl",
+    "poczta.fm", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com", "protonmail.com",
+    "proton.me", "tlen.pl", "gazeta.pl", "vp.pl", "live.com", "buziaczek.pl",
+]
+
+def _edit_distance(a: str, b: str) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+def suggest_email_domain(domain: str):
+    """Zwraca popularną domenę, jeśli podana wygląda na jej literówkę (np. gmial.com), inaczej None."""
+    domain = domain.lower()
+    if domain in POPULAR_EMAIL_DOMAINS:
+        return None
+    for pop in POPULAR_EMAIL_DOMAINS:
+        if domain.startswith(pop + "."):          # np. gmail.com.pl
+            return pop
+    if domain.count(".") != 1:
+        return None
+    label = domain.split(".")[0]
+    for pop in POPULAR_EMAIL_DOMAINS:
+        pop_label = pop.split(".")[0]
+        if len(pop) <= 5:
+            # krótkie domeny (wp.pl, o2.pl, op.pl): tylko ucięcie końcówki (wp.p) albo ta sama nazwa z inną końcówką (wp.com)
+            if pop.startswith(domain) or label == pop_label:
+                return pop
+            continue
+        if _edit_distance(domain, pop) <= 2:   # np. gmial.com, gmail.con
+            return pop
+        if len(pop_label) >= 4 and _edit_distance(label, pop_label) <= 1:   # np. gmai.pl, gmail.pl
+            return pop
+    return None
+
+def validate_email_or_raise(email: str) -> None:
+    if len(email) > 254 or not _EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="Podaj poprawny adres e-mail.")
+    domain = email.rsplit("@", 1)[1]
+    suggestion = suggest_email_domain(domain)
+    if suggestion:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Sprawdź adres e-mail: domena „{domain}” wygląda na literówkę. Czy chodziło o @{suggestion}?",
+        )
+
+def validate_password_or_raise(password: str) -> None:
+    problems = []
+    if len(password) < 8:
+        problems.append("min. 8 znaków")
+    if not any(c.islower() for c in password):
+        problems.append("małą literę")
+    if not any(c.isupper() for c in password):
+        problems.append("dużą literę")
+    if not any(c.isdigit() for c in password):
+        problems.append("cyfrę")
+    if not any(not c.isalnum() and not c.isspace() for c in password):
+        problems.append("znak specjalny (np. ! ? # @)")
+    if len(password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=400, detail="Hasło jest za długie (maks. 72 znaki).")
+    if problems:
+        raise HTTPException(status_code=400, detail="Hasło musi zawierać: " + ", ".join(problems) + ".")
+
 class LoginIn(BaseModel):
     email: str
     password: str
@@ -179,8 +251,8 @@ def _set_auth_cookies(response: Response, user_id: str, email: str) -> None:
 @api_router.post("/auth/register")
 async def register(data: RegisterIn, response: Response, background_tasks: BackgroundTasks):
     email = data.email.strip().lower()
-    if len(data.password) < 6:
-        raise HTTPException(status_code=400, detail="Hasło musi mieć min. 6 znaków")
+    validate_email_or_raise(email)
+    validate_password_or_raise(data.password)
     if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Ten adres e-mail jest już zajęty")
     user = {
@@ -564,8 +636,7 @@ async def forgot_password(data: ForgotPasswordRequest, background_tasks: Backgro
 
 @api_router.post("/reset-password")
 async def reset_password(data: ResetPasswordRequest):
-    if len(data.password) < 6:
-        raise HTTPException(status_code=400, detail="Hasło musi mieć min. 6 znaków")
+    validate_password_or_raise(data.password)
     record = await db.password_resets.find_one({"token_hash": _hash_token(data.token)})
     invalid = HTTPException(status_code=400, detail="Link jest nieprawidłowy lub wygasł. Poproś o nowy.")
     if not record:
