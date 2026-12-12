@@ -6,6 +6,17 @@ import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { formatApiError } from "@/context/AuthContext";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const ID_TYPES = ["PESEL", "NIP", "Dowód osobisty"];
+
+// "PESEL: 123" -> { type: "PESEL", number: "123" }; numer bez rodzaju zostaje bez zmian
+const parseId = (raw) => {
+  const str = raw || "";
+  for (const t of ID_TYPES) {
+    if (str.startsWith(`${t}: `)) return { type: t, number: str.slice(t.length + 2) };
+  }
+  return { type: "", number: str };
+};
+
 const EMPTY_FORM = { address: "", city: "", area: "", tenant: "", rent: "", deposit: "" };
 
 export default function PropertiesPage() {
@@ -13,6 +24,8 @@ export default function PropertiesPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState({ name: "", id_number: "", city: "" });
+  const [idType, setIdType] = useState("PESEL");
+  const [idNumber, setIdNumber] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
 
   const load = () =>
@@ -27,7 +40,13 @@ export default function PropertiesPage() {
   useEffect(() => {
     load();
     axios.get(`${API}/profile`, { withCredentials: true })
-      .then((res) => setProfile({ name: "", id_number: "", city: "", ...(res.data || {}) }))
+      .then((res) => {
+        const data = { name: "", id_number: "", city: "", ...(res.data || {}) };
+        setProfile(data);
+        const parsed = parseId(data.id_number);
+        setIdType(parsed.type || (parsed.number ? "" : "PESEL"));
+        setIdNumber(parsed.number);
+      })
       .catch(() => {});
   }, []);
 
@@ -35,7 +54,9 @@ export default function PropertiesPage() {
     e.preventDefault();
     setSavingProfile(true);
     try {
-      await axios.put(`${API}/profile`, profile, { withCredentials: true });
+      const num = idNumber.trim();
+      const composed = num ? (idType ? `${idType}: ${num}` : num) : "";
+      await axios.put(`${API}/profile`, { ...profile, id_number: composed }, { withCredentials: true });
       toast.success("Twoje dane zapisane. Będą podstawiane do dokumentów.");
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
@@ -82,7 +103,20 @@ export default function PropertiesPage() {
         </p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Field label="Imię i nazwisko / Firma"><TextInput testid="profile-name" value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} /></Field>
-          <Field label="Identyfikator (opcjonalnie)"><TextInput testid="profile-id" placeholder="np. PESEL: ..." value={profile.id_number} onChange={(e) => setProfile({ ...profile, id_number: e.target.value })} /></Field>
+          <Field label="Identyfikator (opcjonalnie)">
+            <div className="flex gap-2">
+              <select
+                data-testid="profile-id-type"
+                value={idType}
+                onChange={(e) => setIdType(e.target.value)}
+                className="bg-white border border-ink/20 rounded px-3 py-2.5 text-sm focus:outline-none focus:border-accent"
+              >
+                <option value="">— rodzaj —</option>
+                {ID_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+              <TextInput testid="profile-id" placeholder="numer" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} />
+            </div>
+          </Field>
           <Field label="Miejscowość (domyślna)"><TextInput testid="profile-city" placeholder="Warszawa" value={profile.city} onChange={(e) => setProfile({ ...profile, city: e.target.value })} /></Field>
         </div>
         <button type="submit" disabled={savingProfile} data-testid="profile-save-button" className="mt-5 inline-flex items-center gap-2 bg-ink text-ground text-xs uppercase tracking-wider font-bold px-6 py-3 rounded hover:bg-coal transition-colors disabled:opacity-50">
