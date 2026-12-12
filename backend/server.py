@@ -24,6 +24,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ASCENDING, DESCENDING, IndexModel
 from starlette.middleware.cors import CORSMiddleware
 import secrets
+from html import escape as html_escape
 
 from pdf_documents import (
     generate_deposit_pdf,
@@ -176,7 +177,7 @@ def _set_auth_cookies(response: Response, user_id: str, email: str) -> None:
                         httponly=True, secure=True, samesite="none", max_age=604800, path="/")
 
 @api_router.post("/auth/register")
-async def register(data: RegisterIn, response: Response):
+async def register(data: RegisterIn, response: Response, background_tasks: BackgroundTasks):
     email = data.email.strip().lower()
     if len(data.password) < 6:
         raise HTTPException(status_code=400, detail="Hasło musi mieć min. 6 znaków")
@@ -193,6 +194,7 @@ async def register(data: RegisterIn, response: Response):
     }
     await db.users.insert_one(user)
     _set_auth_cookies(response, user["id"], email)
+    background_tasks.add_task(_send_email_sync, email, "Witaj w LOKUM.PDF", _welcome_email_html(user["name"]))
     return {k: v for k, v in user.items() if k not in ("password_hash", "_id")}
 
 @api_router.post("/auth/login")
@@ -487,10 +489,32 @@ def _send_email_sync(to: str, subject: str, html: str) -> None:
     )
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            log.info("Wysłano e-mail resetujący (status %s).", resp.status)
+            log.info("Wysłano e-mail (status %s).", resp.status)
     except Exception as exc:
         detail = getattr(exc, "read", lambda: b"")().decode("utf-8", "ignore")
         log.error("Błąd wysyłki e-maila: %s %s", exc, detail)
+
+
+def _welcome_email_html(name: str) -> str:
+    frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
+    hello = html_escape(name.strip()) if name and name.strip() else "Cześć"
+    greeting = f"Cześć {hello}," if name and name.strip() else "Cześć,"
+    return f"""
+    <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1a1a1a;line-height:1.55">
+      <h2 style="margin:0 0 16px">Witaj w LOKUM.PDF</h2>
+      <p>{greeting}</p>
+      <p>dziękujemy za założenie konta. Serwis jest we wczesnej fazie testów i na razie można z niego korzystać bezpłatnie.</p>
+      <p><strong>Jak zacząć:</strong></p>
+      <ol>
+        <li>W zakładce <em>Nieruchomości</em> zapisz swoje dane i lokale. Wystarczy raz.</li>
+        <li>W umowie, protokole, kaucji i rozliczeniu mediów wybierz lokal z listy, a dane uzupełnią się same.</li>
+        <li>Pobierz gotowy dokument w PDF.</li>
+      </ol>
+      <p><a href="{frontend}/logowanie" style="display:inline-block;background:#b5381f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:4px">Przejdź do panelu</a></p>
+      <p>Narzędzie dopiero powstaje, więc będziemy wdzięczni za każdą uwagę: co działa, a czego brakuje. Wystarczy odpowiedzieć na tę wiadomość albo napisać na kontakt@lokumpdf.pl.</p>
+      <p style="font-size:12px;color:#777;margin-top:24px">Dokumenty generowane w serwisie mają charakter pomocniczy i nie stanowią porady prawnej. Szczegóły: <a href="{frontend}/regulamin">Regulamin</a> i <a href="{frontend}/polityka-prywatnosci">Polityka prywatności</a>.</p>
+    </div>
+    """
 
 
 class ForgotPasswordRequest(BaseModel):
