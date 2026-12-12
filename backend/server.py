@@ -108,6 +108,11 @@ INDEXES = {
         IndexModel([("identifier", ASCENDING)], name="identifier"),
         IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
     ],
+    "email_verifications": [
+        IndexModel([("token_hash", ASCENDING)], name="token_hash", unique=True),
+        IndexModel([("user_id", ASCENDING)], name="user_id"),
+        IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
+    ],
     "password_resets": [
         IndexModel([("token_hash", ASCENDING)], name="token_hash", unique=True),
         IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
@@ -242,6 +247,12 @@ async def get_current_user(request: Request) -> dict:
         raise HTTPException(status_code=401, detail="User not found")
     return user
 
+async def get_verified_user(user: dict = Depends(get_current_user)) -> dict:
+    # Konta bez pola email_verified (założone przed wprowadzeniem potwierdzania) traktujemy jak potwierdzone.
+    if user.get("email_verified") is False:
+        raise HTTPException(status_code=403, detail="Potwierdź adres e-mail, aby generować dokumenty. Link wysłaliśmy na Twój adres.")
+    return user
+
 def _set_auth_cookies(response: Response, user_id: str, email: str) -> None:
     response.set_cookie("access_token", create_access_token(user_id, email),
                         httponly=True, secure=True, samesite="none", max_age=3600, path="/")
@@ -262,11 +273,16 @@ async def register(data: RegisterIn, response: Response, background_tasks: Backg
         "password_hash": hash_password(data.password),
         "role": "user",
         "plan": "trial",
+        "email_verified": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.users.insert_one(user)
     _set_auth_cookies(response, user["id"], email)
-    background_tasks.add_task(_send_email_sync, email, "Witaj w LOKUM.PDF", _welcome_email_html(user["name"]))
+    token = await _create_verification_token(user["id"], email)
+    background_tasks.add_task(
+        _send_email_sync, email, "Potwierdź adres e-mail - LOKUM.PDF",
+        _verification_email_html(user["name"], _verification_link(token), welcome=True),
+    )
     return {k: v for k, v in user.items() if k not in ("password_hash", "_id")}
 
 @api_router.post("/auth/login")
@@ -451,7 +467,7 @@ class LeaseIn(BaseModel):
     tenant_signature: Optional[str] = None
 
 @api_router.post("/documents/lease")
-async def lease_pdf(data: LeaseIn, user: dict = Depends(get_current_user)):
+async def lease_pdf(data: LeaseIn, user: dict = Depends(get_verified_user)):
     pdf = generate_lease_pdf(data.model_dump())
     return pdf_response(pdf, "umowa-najmu.pdf")
 
@@ -466,7 +482,7 @@ class DepositIn(BaseModel):
     signature: Optional[str] = None
 
 @api_router.post("/documents/deposit")
-async def deposit_pdf(data: DepositIn, user: dict = Depends(get_current_user)):
+async def deposit_pdf(data: DepositIn, user: dict = Depends(get_verified_user)):
     pdf = generate_deposit_pdf(data.model_dump())
     return pdf_response(pdf, "potwierdzenie-kaucji.pdf")
 
@@ -504,7 +520,7 @@ class ProtocolIn(BaseModel):
     tenant_signature: Optional[str] = None
 
 @api_router.post("/documents/protocol")
-async def protocol_pdf(data: ProtocolIn, user: dict = Depends(get_current_user)):
+async def protocol_pdf(data: ProtocolIn, user: dict = Depends(get_verified_user)):
     pdf = generate_protocol_pdf(data.model_dump())
     return pdf_response(pdf, "protokol-zdawczo-odbiorczy.pdf")
 
@@ -526,7 +542,7 @@ class UtilitiesIn(BaseModel):
     tenant_signature: Optional[str] = None   
 
 @api_router.post("/documents/utilities")
-async def utilities_pdf(data: UtilitiesIn, user: dict = Depends(get_current_user)):
+async def utilities_pdf(data: UtilitiesIn, user: dict = Depends(get_verified_user)):
     pdf = generate_utilities_pdf(data.model_dump())
     return pdf_response(pdf, "rozliczenie-mediow.pdf")
 
@@ -567,26 +583,95 @@ def _send_email_sync(to: str, subject: str, html: str) -> None:
         log.error("Błąd wysyłki e-maila: %s %s", exc, detail)
 
 
-def _welcome_email_html(name: str) -> str:
+EMAIL_VERIFY_TTL_HOURS = 48
+
+def _verification_link(token: str) -> str:
     frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
-    hello = html_escape(name.strip()) if name and name.strip() else "Cześć"
-    greeting = f"Cześć {hello}," if name and name.strip() else "Cześć,"
-    return f"""
-    <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1a1a1a;line-height:1.55">
-      <h2 style="margin:0 0 16px">Witaj w LOKUM.PDF</h2>
-      <p>{greeting}</p>
-      <p>dziękujemy za założenie konta. Serwis jest we wczesnej fazie testów i na razie można z niego korzystać bezpłatnie.</p>
-      <p><strong>Jak zacząć:</strong></p>
+    return f"{frontend}/potwierdz-email?token={token}"
+
+async def _create_verification_token(user_id: str, email: str) -> str:
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    await db.email_verifications.delete_many({"user_id": user_id})
+    await db.email_verifications.insert_one({
+        "token_hash": _hash_token(token),
+        "user_id": user_id,
+        "email": email,
+        "created_at": now,
+        "expires_at": now + timedelta(hours=EMAIL_VERIFY_TTL_HOURS),
+    })
+    return token
+
+def _verification_email_html(name: str, link: str, welcome: bool = False) -> str:
+    frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
+    greeting = f"Cześć {html_escape(name.strip())}," if name and name.strip() else "Cześć,"
+    intro = (
+        "dziękujemy za założenie konta w LOKUM.PDF. Serwis jest we wczesnej fazie testów i na razie można z niego korzystać bezpłatnie."
+        if welcome else
+        "prosimy o potwierdzenie adresu e-mail przypisanego do konta w LOKUM.PDF."
+    )
+    steps = """
+      <p><strong>Jak zacząć po potwierdzeniu:</strong></p>
       <ol>
-        <li>W zakładce <em>Nieruchomości</em> zapisz swoje dane i lokale. Wystarczy raz.</li>
+        <li>W zakładce <em>Moje lokale</em> zapisz swoje dane i lokale. Wystarczy raz.</li>
         <li>W umowie, protokole, kaucji i rozliczeniu mediów wybierz lokal z listy, a dane uzupełnią się same.</li>
         <li>Pobierz gotowy dokument w PDF.</li>
       </ol>
-      <p><a href="{frontend}/logowanie" style="display:inline-block;background:#b5381f;color:#fff;text-decoration:none;padding:10px 18px;border-radius:4px">Przejdź do panelu</a></p>
-      <p>Narzędzie dopiero powstaje, więc będziemy wdzięczni za każdą uwagę: co działa, a czego brakuje. Wystarczy odpowiedzieć na tę wiadomość albo napisać na kontakt@lokumpdf.pl.</p>
+    """ if welcome else ""
+    return f"""
+    <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1a1a1a;line-height:1.55">
+      <h2 style="margin:0 0 16px">Potwierdź adres e-mail</h2>
+      <p>{greeting}</p>
+      <p>{intro}</p>
+      <p>Kliknij przycisk, aby potwierdzić, że ten adres należy do Ciebie. Bez potwierdzenia nie można generować dokumentów.</p>
+      <p><a href="{link}" style="display:inline-block;background:#b5381f;color:#fff;text-decoration:none;padding:12px 20px;border-radius:4px">Potwierdź adres e-mail</a></p>
+      <p style="font-size:13px;color:#555">Link jest ważny przez {EMAIL_VERIFY_TTL_HOURS} godziny. Jeśli to nie Ty zakładałeś konto, zignoruj tę wiadomość.</p>
+      {steps}
+      <p>Narzędzie dopiero powstaje, więc będziemy wdzięczni za każdą uwagę. Wystarczy odpowiedzieć na tę wiadomość albo napisać na kontakt@lokumpdf.pl.</p>
       <p style="font-size:12px;color:#777;margin-top:24px">Dokumenty generowane w serwisie mają charakter pomocniczy i nie stanowią porady prawnej. Szczegóły: <a href="{frontend}/regulamin">Regulamin</a> i <a href="{frontend}/polityka-prywatnosci">Polityka prywatności</a>.</p>
     </div>
     """
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str
+
+
+@api_router.post("/auth/verify-email")
+async def verify_email(data: VerifyEmailRequest):
+    invalid = HTTPException(status_code=400, detail="Link jest nieprawidłowy lub wygasł. Zaloguj się i poproś o nowy.")
+    record = await db.email_verifications.find_one({"token_hash": _hash_token(data.token)})
+    if not record:
+        raise invalid
+    expires_at = record["expires_at"]
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at < datetime.now(timezone.utc):
+        await db.email_verifications.delete_one({"_id": record["_id"]})
+        raise invalid
+    user = await db.users.find_one({"id": record["user_id"]})
+    if not user or user.get("email") != record.get("email"):
+        raise invalid
+    await db.users.update_one({"id": user["id"]}, {"$set": {"email_verified": True}})
+    await db.email_verifications.delete_many({"user_id": user["id"]})
+    return {"ok": True, "message": "Adres e-mail został potwierdzony."}
+
+
+@api_router.post("/auth/resend-verification")
+async def resend_verification(background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    if user.get("email_verified") is not False:
+        return {"ok": True, "message": "Adres e-mail jest już potwierdzony."}
+    recent = await db.email_verifications.find_one(
+        {"user_id": user["id"], "created_at": {"$gt": datetime.now(timezone.utc) - timedelta(minutes=1)}}
+    )
+    if recent:
+        raise HTTPException(status_code=429, detail="Link został wysłany przed chwilą. Poczekaj minutę i spróbuj ponownie.")
+    token = await _create_verification_token(user["id"], user["email"])
+    background_tasks.add_task(
+        _send_email_sync, user["email"], "Potwierdź adres e-mail - LOKUM.PDF",
+        _verification_email_html(user.get("name", ""), _verification_link(token)),
+    )
+    return {"ok": True, "message": "Wysłaliśmy nowy link potwierdzający."}
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -649,7 +734,7 @@ async def reset_password(data: ResetPasswordRequest):
         raise invalid
     await db.users.update_one(
         {"id": record["user_id"]},
-        {"$set": {"password_hash": hash_password(data.password)}},
+        {"$set": {"password_hash": hash_password(data.password), "email_verified": True}},
     )
     # token jest jednorazowy; czyścimy też blokady logowania
     await db.password_resets.delete_many({"user_id": record["user_id"]})

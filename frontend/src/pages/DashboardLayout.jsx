@@ -1,6 +1,11 @@
+import { useState } from "react";
+import axios from "axios";
+import { toast } from "sonner";
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
 import { Building2, FileText, HandCoins, ClipboardCheck, Zap, LogOut } from "lucide-react";
-import { useAuth } from "@/context/AuthContext";
+import { useAuth, formatApiError } from "@/context/AuthContext";
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const NAV = [
   { to: "/panel", end: true, label: "Moje lokale", icon: Building2, testid: "nav-properties" },
@@ -13,6 +18,20 @@ const NAV = [
 export default function DashboardLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+
+  const [resending, setResending] = useState(false);
+
+  const resendVerification = async () => {
+    setResending(true);
+    try {
+      const { data } = await axios.post(`${API}/auth/resend-verification`, {}, { withCredentials: true });
+      toast.success(data?.message || "Wysłaliśmy nowy link potwierdzający.");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail));
+    } finally {
+      setResending(false);
+    }
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -70,6 +89,21 @@ export default function DashboardLayout() {
         </div>
       </aside>
       <main className="flex-1 min-w-0 p-6 md:p-10 max-w-5xl">
+        {user?.email_verified === false && (
+          <div className="mb-8 border border-accent/40 bg-accent/10 rounded p-4 text-sm" data-testid="verify-banner">
+            <strong>Potwierdź adres e-mail.</strong> Wysłaliśmy link na <span className="font-mono-num">{user.email}</span>.
+            Dopóki go nie potwierdzisz, nie można generować dokumentów. Sprawdź też folder Spam.
+            <button
+              type="button"
+              onClick={resendVerification}
+              disabled={resending}
+              data-testid="verify-resend-button"
+              className="ml-2 underline font-semibold hover:text-accent disabled:opacity-50"
+            >
+              {resending ? "Wysyłanie..." : "Wyślij link ponownie"}
+            </button>
+          </div>
+        )}
         <Outlet />
         <p className="mt-12 pt-4 border-t border-ink/10 text-xs text-ink/50 leading-relaxed" data-testid="legal-disclaimer">
           Dokumenty generowane w aplikacji są ogólnymi wzorami i nie stanowią porady prawnej. Przed użyciem sprawdź, czy

@@ -55,6 +55,12 @@ export default function PolitykaPrywatnosci() {
               Okres: do 24 godzin od ostatniej nieudanej próby albo do udanego logowania.
             </li>
             <li>
+              <strong>Potwierdzenie adresu e-mail</strong> (status potwierdzenia oraz jednorazowy token zapisany w postaci skrótu,
+              ważny 48 godzin, wysyłany w wiadomości e-mail). Cel: upewnienie się, że konto jest przypisane do adresu, którym
+              dysponuje użytkownik. Podstawa: wykonanie umowy oraz prawnie uzasadniony interes Administratora (bezpieczeństwo kont).
+              Token jest usuwany po użyciu lub po wygaśnięciu.
+            </li>
+            <li>
               <strong>Resetowanie hasła</strong> (jednorazowy token zapisany w postaci skrótu, ważny 60 minut, oraz wiadomość e-mail z linkiem).
               Podstawa: wykonanie umowy. Token jest usuwany po użyciu lub po wygaśnięciu.
             </li>
