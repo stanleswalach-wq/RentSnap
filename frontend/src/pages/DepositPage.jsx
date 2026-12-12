@@ -1,14 +1,38 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { HandCoins } from "lucide-react";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import SignatureField from "@/components/SignatureField";
 import { downloadPdf } from "@/lib/pdf";
+import PropertyPicker from "@/components/PropertyPicker";
+import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
 
 export default function DepositPage() {
   const [f, setF] = useState({ city: "", date: "", address: "", landlord_name: "", tenant_name: "", amount: "", method: "Przelew bankowy" });
   const [sig, setSig] = useState(null);
   const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const { profile, properties } = useSavedData();
+  const set = (k) => (e) => setF((prev) => ({ ...prev, [k]: e.target.value }));
+
+  // Dane wynajmującego, miejscowość i dzisiejsza data uzupełniają się same (tylko puste pola)
+  useEffect(() => {
+    if (!profile) return;
+    setF((prev) => ({
+      ...prev,
+      landlord_name: prev.landlord_name || profile.name || "",
+      city: prev.city || profile.city || "",
+      date: prev.date || todayPl(),
+    }));
+  }, [profile]);
+
+  const pickProperty = (p) => {
+    setF((prev) => ({
+      ...prev,
+      address: p.address || prev.address,
+      city: p.city || prev.city,
+      tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
+      amount: p.deposit || prev.amount,
+    }));
+  };
 
   const generate = async (e) => {
     e.preventDefault();
@@ -26,6 +50,8 @@ export default function DepositPage() {
       <p className="text-sm text-ink/60 mb-8">Pokwitowanie wpłaty zabezpieczenia — gotowy PDF do podpisu.</p>
 
       <div className="bg-white border border-ink/10 rounded p-6 space-y-5">
+        <PropertyPicker properties={properties} onPick={pickProperty} />
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Miejscowość"><TextInput required testid="deposit-city" value={f.city} onChange={set("city")} placeholder="Warszawa" /></Field>
           <Field label="Data"><TextInput required testid="deposit-date" value={f.date} onChange={set("date")} placeholder="01.03.2026" /></Field>

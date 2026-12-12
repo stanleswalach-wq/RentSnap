@@ -1,7 +1,9 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Zap } from "lucide-react";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { downloadPdf } from "@/lib/pdf";
+import PropertyPicker from "@/components/PropertyPicker";
+import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
 import SignatureCanvas from "react-signature-canvas";
 
 const num = (v) => {
@@ -29,6 +31,21 @@ export default function UtilitiesPage() {
     gas_start: "", gas_end: "", gas_rate: "3.50",
   });
   const [busy, setBusy] = useState(false);
+  const { profile, properties } = useSavedData();
+
+  useEffect(() => {
+    if (!profile) return;
+    setF((prev) => ({ ...prev, city: prev.city || profile.city || "", date: prev.date || todayPl() }));
+  }, [profile]);
+
+  const pickProperty = (p) => {
+    setF((prev) => ({
+      ...prev,
+      address: p.address || prev.address,
+      city: p.city || prev.city,
+      tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
+    }));
+  };
 
   // Referencje do pól płótna podpisów
   const landlordPadRef = useRef(null);
@@ -77,6 +94,7 @@ export default function UtilitiesPage() {
       <p className="text-sm text-ink/60 mb-8">Prąd, woda i gaz — pełne rozliczenie z eksportem do PDF.</p>
 
       <div className="bg-white border border-ink/10 rounded p-6 space-y-6">
+        <PropertyPicker properties={properties} onPick={pickProperty} />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Miejscowość"><TextInput testid="util-city" value={f.city} onChange={set("city")} /></Field>
           <Field label="Data"><TextInput testid="util-date" value={f.date} onChange={set("date")} placeholder="01.03.2026" /></Field>
