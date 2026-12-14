@@ -359,24 +359,70 @@ async def create_lead(data: LeadIn):
 
 # ---------------- Properties ----------------
 
+# Pola tekstowe karty lokalu (poza adresem, najemcą i czynszem). Nazwy części pokrywają się z polami protokołu.
+PROPERTY_TEXT_FIELDS = [
+    "city", "area", "rooms", "kw", "deposit",
+    "elec_num", "water_cold_num", "water_hot_num", "gas_num",
+    "furniture", "appliances", "keys_count", "remotes_count",
+    "walls", "floors", "doors_windows", "installations",
+]
+
 class PropertyIn(BaseModel):
     address: str
-    city: Optional[str] = ""
-    area: Optional[str] = ""
     tenant: Optional[str] = ""
     rent: Optional[str] = "0"
+    city: Optional[str] = ""
+    area: Optional[str] = ""
+    rooms: Optional[str] = ""
+    kw: Optional[str] = ""
     deposit: Optional[str] = ""
+    elec_num: Optional[str] = ""
+    water_cold_num: Optional[str] = ""
+    water_hot_num: Optional[str] = ""
+    gas_num: Optional[str] = ""
+    furniture: Optional[str] = ""
+    appliances: Optional[str] = ""
+    keys_count: Optional[str] = ""
+    remotes_count: Optional[str] = ""
+    walls: Optional[str] = ""
+    floors: Optional[str] = ""
+    doors_windows: Optional[str] = ""
+    installations: Optional[str] = ""
 
 class PropertyOut(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str
     address: str
-    city: str = ""
-    area: str = ""
     tenant: str
     rent: str
-    deposit: str = ""
     created_at: str
+    city: str = ""
+    area: str = ""
+    rooms: str = ""
+    kw: str = ""
+    deposit: str = ""
+    elec_num: str = ""
+    water_cold_num: str = ""
+    water_hot_num: str = ""
+    gas_num: str = ""
+    furniture: str = ""
+    appliances: str = ""
+    keys_count: str = ""
+    remotes_count: str = ""
+    walls: str = ""
+    floors: str = ""
+    doors_windows: str = ""
+    installations: str = ""
+
+def _clean_property_fields(data: PropertyIn) -> dict:
+    fields = {
+        "address": data.address.strip()[:300],
+        "tenant": data.tenant.strip()[:200] if data.tenant and data.tenant.strip() else "Brak najemcy",
+        "rent": data.rent.strip()[:50] if data.rent and data.rent.strip() else "0",
+    }
+    for name in PROPERTY_TEXT_FIELDS:
+        fields[name] = (getattr(data, name, "") or "").strip()[:2000]
+    return fields
 
 @api_router.get("/properties", response_model=List[PropertyOut])
 async def list_properties(user: dict = Depends(get_current_user)):
@@ -390,32 +436,19 @@ async def create_property(data: PropertyIn, user: dict = Depends(get_current_use
     doc = {
         "id": str(uuid.uuid4()),
         "user_id": user["id"],
-        "address": data.address.strip(),
-        "city": (data.city or "").strip(),
-        "area": (data.area or "").strip(),
-        "tenant": data.tenant.strip() if data.tenant else "Brak najemcy",
-        "rent": data.rent.strip() if data.rent else "0",
-        "deposit": (data.deposit or "").strip(),
+        **_clean_property_fields(data),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.properties.insert_one(doc)
-    return {k: v for k, v in doc.items() if k != "user_id"}
+    return {k: v for k, v in doc.items() if k not in ("user_id", "_id")}
 
 @api_router.put("/properties/{prop_id}", response_model=PropertyOut)
 async def update_property(prop_id: str, data: PropertyIn, user: dict = Depends(get_current_user)):
     if not data.address.strip():
         raise HTTPException(status_code=400, detail="Adres lokalu jest wymagany")
-    fields = {
-        "address": data.address.strip(),
-        "city": (data.city or "").strip(),
-        "area": (data.area or "").strip(),
-        "tenant": data.tenant.strip() if data.tenant and data.tenant.strip() else "Brak najemcy",
-        "rent": data.rent.strip() if data.rent and data.rent.strip() else "0",
-        "deposit": (data.deposit or "").strip(),
-    }
     result = await db.properties.find_one_and_update(
         {"id": prop_id, "user_id": user["id"]},
-        {"$set": fields},
+        {"$set": _clean_property_fields(data)},
         projection={"_id": 0, "user_id": 0},
         return_document=True,
     )
@@ -471,6 +504,9 @@ class LeaseIn(BaseModel):
     date: str = ""
     address: str = ""
     area: str = ""
+    kw: str = ""
+    furniture: str = ""
+    appliances: str = ""
     landlord_name: str = ""
     landlord_id: str = ""
     tenant_name: str = ""

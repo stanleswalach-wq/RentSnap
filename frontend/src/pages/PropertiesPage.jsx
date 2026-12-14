@@ -17,7 +17,16 @@ const parseId = (raw) => {
   return { type: "", number: str };
 };
 
-const EMPTY_FORM = { address: "", city: "", area: "", tenant: "", rent: "", deposit: "" };
+const EMPTY_FORM = {
+  address: "", city: "", area: "", rooms: "", kw: "", tenant: "", rent: "", deposit: "",
+  elec_num: "", water_cold_num: "", water_hot_num: "", gas_num: "",
+  furniture: "", appliances: "", keys_count: "", remotes_count: "",
+  walls: "", floors: "", doors_windows: "", installations: "",
+};
+
+const AREA_CLASS = "w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent transition-colors";
+const SECTION_CLASS = "mt-5 border border-ink/10 rounded";
+const SUMMARY_CLASS = "cursor-pointer select-none px-4 py-3 text-xs uppercase tracking-wider font-bold text-ink/70 hover:text-ink";
 
 export default function PropertiesPage() {
   const [properties, setProperties] = useState([]);
@@ -85,14 +94,11 @@ export default function PropertiesPage() {
   };
 
   const startEdit = (p) => {
-    setForm({
-      address: p.address || "",
-      city: p.city || "",
-      area: p.area || "",
-      tenant: p.tenant && p.tenant !== "Brak najemcy" ? p.tenant : "",
-      rent: p.rent && p.rent !== "0" ? p.rent : "",
-      deposit: p.deposit || "",
-    });
+    const next = { ...EMPTY_FORM };
+    Object.keys(EMPTY_FORM).forEach((k) => { next[k] = p[k] || ""; });
+    next.tenant = p.tenant && p.tenant !== "Brak najemcy" ? p.tenant : "";
+    next.rent = p.rent && p.rent !== "0" ? p.rent : "";
+    setForm(next);
     setEditingId(p.id);
     document.querySelector('[data-testid="property-form"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
@@ -155,11 +161,50 @@ export default function PropertiesPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Field label="Adres lokalu" testid="prop-address"><TextInput required testid="prop-address-input" placeholder="np. ul. Przykładowa 12/4" value={form.address} onChange={setF("address")} /></Field>
           <Field label="Miejscowość" testid="prop-city"><TextInput testid="prop-city-input" placeholder="Warszawa" value={form.city} onChange={setF("city")} /></Field>
+          <Field label="Numer księgi wieczystej (KW)" testid="prop-kw"><TextInput testid="prop-kw-input" placeholder="np. KR1P/00012345/6" value={form.kw} onChange={setF("kw")} /></Field>
           <Field label="Metraż (m²)" testid="prop-area"><TextInput testid="prop-area-input" placeholder="45" value={form.area} onChange={setF("area")} /></Field>
+          <Field label="Liczba pokoi" testid="prop-rooms"><TextInput testid="prop-rooms-input" placeholder="2" value={form.rooms} onChange={setF("rooms")} /></Field>
           <Field label="Najemca" testid="prop-tenant"><TextInput testid="prop-tenant-input" placeholder="Imię i nazwisko" value={form.tenant} onChange={setF("tenant")} /></Field>
           <Field label="Czynsz (PLN)" testid="prop-rent"><TextInput testid="prop-rent-input" placeholder="2500" value={form.rent} onChange={setF("rent")} /></Field>
           <Field label="Kaucja (PLN)" testid="prop-deposit"><TextInput testid="prop-deposit-input" placeholder="2500" value={form.deposit} onChange={setF("deposit")} /></Field>
         </div>
+
+        <details key={`m-${editingId || "new"}`} className={SECTION_CLASS} open={!!editingId} data-testid="prop-section-meters">
+          <summary className={SUMMARY_CLASS}>Numery liczników</summary>
+          <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Energia elektryczna"><TextInput testid="prop-elec-num" value={form.elec_num} onChange={setF("elec_num")} /></Field>
+            <Field label="Woda zimna"><TextInput testid="prop-water-cold-num" value={form.water_cold_num} onChange={setF("water_cold_num")} /></Field>
+            <Field label="Woda ciepła"><TextInput testid="prop-water-hot-num" value={form.water_hot_num} onChange={setF("water_hot_num")} /></Field>
+            <Field label="Gaz"><TextInput testid="prop-gas-num" value={form.gas_num} onChange={setF("gas_num")} /></Field>
+          </div>
+        </details>
+
+        <details key={`e-${editingId || "new"}`} className={SECTION_CLASS} open={!!editingId} data-testid="prop-section-equipment">
+          <summary className={SUMMARY_CLASS}>Wyposażenie i klucze</summary>
+          <div className="px-4 pb-4 space-y-4">
+            <Field label="Meble i wyposażenie">
+              <textarea data-testid="prop-furniture" rows={2} value={form.furniture} onChange={setF("furniture")} className={AREA_CLASS} placeholder="np. sofa 3-os., stół + 4 krzesła, szafa, łóżko 160x200" />
+            </Field>
+            <Field label="Sprzęt AGD/RTV (marki, stan)">
+              <textarea data-testid="prop-appliances" rows={2} value={form.appliances} onChange={setF("appliances")} className={AREA_CLASS} placeholder='np. lodówka Samsung, pralka Bosch, TV LG 43"' />
+            </Field>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field label="Komplety kluczy"><TextInput testid="prop-keys" value={form.keys_count} onChange={setF("keys_count")} /></Field>
+              <Field label="Liczba pilotów"><TextInput testid="prop-remotes" value={form.remotes_count} onChange={setF("remotes_count")} /></Field>
+            </div>
+          </div>
+        </details>
+
+        <details key={`t-${editingId || "new"}`} className={SECTION_CLASS} open={!!editingId} data-testid="prop-section-condition">
+          <summary className={SUMMARY_CLASS}>Stan techniczny lokalu (stan wyjściowy)</summary>
+          <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Ściany i sufity"><TextInput testid="prop-walls" value={form.walls} onChange={setF("walls")} placeholder="np. świeżo malowane, bez zarysowań" /></Field>
+            <Field label="Podłogi"><TextInput testid="prop-floors" value={form.floors} onChange={setF("floors")} /></Field>
+            <Field label="Okna i drzwi"><TextInput testid="prop-doors" value={form.doors_windows} onChange={setF("doors_windows")} /></Field>
+            <Field label="Instalacje"><TextInput testid="prop-installations" value={form.installations} onChange={setF("installations")} /></Field>
+          </div>
+        </details>
+
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <button type="submit" data-testid="prop-add-button" className="inline-flex items-center gap-2 bg-ink text-ground text-xs uppercase tracking-wider font-bold px-6 py-3 rounded hover:bg-coal transition-colors">
             {editingId ? <><Save size={15} /> Zapisz zmiany</> : <><Plus size={15} /> Dodaj lokal</>}

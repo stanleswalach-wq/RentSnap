@@ -25,7 +25,7 @@ const DEFAULT_CLAUSES = [
 export default function LeasePage() {
   const [occasional, setOccasional] = useState(false);
   const [f, setF] = useState({
-    city: "", date: "", address: "", area: "",
+    city: "", date: "", address: "", area: "", kw: "", furniture: "", appliances: "",
     landlord_name: "", landlord_id: "", tenant_name: "", tenant_id: "",
     rent_amount: "", deposit_amount: "", payment_day: "",
     start_date: "", end_date: "", alt_address: "", alt_owner: "",
@@ -72,6 +72,9 @@ export default function LeasePage() {
       address: p.address || prev.address,
       city: p.city || prev.city,
       area: p.area || prev.area,
+      kw: p.kw || prev.kw,
+      furniture: p.furniture || prev.furniture,
+      appliances: p.appliances || prev.appliances,
       tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
       rent_amount: hasValue(p.rent) ? p.rent : prev.rent_amount,
       deposit_amount: p.deposit || prev.deposit_amount,
@@ -153,6 +156,7 @@ export default function LeasePage() {
           <Field label="Data sporządzenia"><TextInput required testid="lease-date" value={f.date} onChange={set("date")} placeholder="01.03.2026" /></Field>
         </div>
         <Field label="Adres lokalu"><TextInput required testid="lease-address" value={f.address} onChange={set("address")} placeholder="ul. Przykładowa 12/4, Warszawa" /></Field>
+        <Field label="Numer księgi wieczystej (KW)"><TextInput testid="lease-kw" value={f.kw} onChange={set("kw")} placeholder="np. KR1P/00012345/6 (opcjonalnie)" /></Field>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Metraż (m²)"><TextInput testid="lease-area" value={f.area} onChange={set("area")} placeholder="45" /></Field>
           <Field label="Dzień płatności czynszu"><TextInput testid="lease-payment-day" value={f.payment_day} onChange={set("payment_day")} placeholder="10" /></Field>
@@ -187,6 +191,14 @@ export default function LeasePage() {
             <Field label="Imię i nazwisko właściciela lokalu zastępczego"><TextInput testid="lease-alt-owner" value={f.alt_owner} onChange={set("alt_owner")} /></Field>
           </>
         )}
+
+        <h4 className="font-display uppercase text-base pt-2">Wyposażenie lokalu (trafi do umowy)</h4>
+        <Field label="Meble i wyposażenie">
+          <textarea data-testid="lease-furniture" rows={2} value={f.furniture} onChange={set("furniture")} className="w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent transition-colors" placeholder="opcjonalnie" />
+        </Field>
+        <Field label="Sprzęt AGD/RTV">
+          <textarea data-testid="lease-appliances" rows={2} value={f.appliances} onChange={set("appliances")} className="w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent transition-colors" placeholder="opcjonalnie" />
+        </Field>
 
         <h4 className="font-display uppercase text-base pt-2">Zasady użytkowania i klauzule chroniące</h4>
         <div className="space-y-2">

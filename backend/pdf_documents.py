@@ -100,6 +100,9 @@ def generate_lease_pdf(data: dict) -> bytes:
         f"{_v(data, 'address')}, o powierzchni {_v(data, 'area')} m\u00b2.\n"
         "2. Wynajmujący oddaje Najemcy w/w lokal do używania na cele mieszkalne."
     )
+    kw = (data.get("kw") or "").strip()
+    if kw:
+        doc.paragraph(f"3. Dla lokalu prowadzona jest księga wieczysta o numerze: {kw}.")
 
     doc.section("§ 2. CZAS TRWANIA UMOWY")
     doc.paragraph(
@@ -171,7 +174,24 @@ def generate_lease_pdf(data: dict) -> bytes:
                 doc.paragraph(f"{i}. {clause_content}")
                 i += 1
 
-    doc.section(f"§ {rules_no + 1}. POSTANOWIENIA KOŃCOWE")
+    final_no = rules_no + 1
+    furniture = (data.get("furniture") or "").strip()
+    appliances = (data.get("appliances") or "").strip()
+    if furniture or appliances:
+        doc.section(f"§ {final_no}. WYPOSAŻENIE LOKALU")
+        lines = ["Lokal zostaje oddany Najemcy z następującym wyposażeniem:"]
+        if furniture:
+            lines.append(f"- meble i wyposażenie: {furniture}")
+        if appliances:
+            lines.append(f"- sprzęt AGD/RTV: {appliances}")
+        lines.append(
+            "Szczegółowy stan wyposażenia oraz stany liczników zostaną opisane w protokole zdawczo-odbiorczym, "
+            "który stanowi integralną część umowy."
+        )
+        doc.paragraph("\n".join(lines))
+        final_no += 1
+
+    doc.section(f"§ {final_no}. POSTANOWIENIA KOŃCOWE")
     doc.paragraph(
         "1. W sprawach nieuregulowanych niniejszą umową mają zastosowanie przepisy Kodeksu Cywilnego oraz "
         "Ustawy o ochronie praw lokatorów.\n"
