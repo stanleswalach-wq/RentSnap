@@ -304,3 +304,184 @@ def generate_utilities_pdf(data: dict) -> bytes:
 
     _draw_signatures(doc, data, "Podpis przekazującego", "Podpis przejmującego")
     return doc.save()
+
+# ---------------------------------------------------------------------------
+# Gotowe pisma: aneks, wezwanie do zapłaty (z opcjonalnym uprzedzeniem o wypowiedzeniu), wypowiedzenie
+# ---------------------------------------------------------------------------
+
+_ACT = "ustawy z dnia 21 czerwca 2001 r. o ochronie praw lokatorów, mieszkaniowym zasobie gminy i o zmianie Kodeksu cywilnego"
+
+_TERMINATION_REASONS = {
+    "arrears": "zwłoka w zapłacie czynszu lub innych opłat za używanie lokalu co najmniej za trzy pełne okresy płatności",
+    "misuse": "używanie lokalu sprzecznie z umową lub zaniedbywanie obowiązków, powodujące zniszczenie urządzeń przeznaczonych "
+              "do wspólnego korzystania przez mieszkańców albo rażące lub uporczywe naruszanie porządku domowego, "
+              "czyniące uciążliwym korzystanie z innych lokali",
+    "sublease": "wynajęcie, podnajęcie albo oddanie do bezpłatnego używania lokalu lub jego części bez wymaganej pisemnej zgody właściciela",
+}
+
+
+def _is_set(data, key):
+    val = data.get(key)
+    return val is not None and str(val).strip() != ""
+
+
+def _letter_header(doc, data, sender_label, sender_name, sender_addr, recipient_label, recipient_name, recipient_addr):
+    doc.paragraph(f"{_v(data, 'city')}, dnia {_v(data, 'date')}", size=10)
+    doc.spacer(2)
+    doc.paragraph(f"{sender_label}:", bold=True)
+    doc.paragraph(sender_name if sender_name.strip() else "-")
+    if sender_addr.strip():
+        doc.paragraph(sender_addr)
+    doc.spacer(2)
+    doc.paragraph(f"{recipient_label}:", bold=True)
+    doc.paragraph(recipient_name if recipient_name.strip() else "-")
+    if recipient_addr.strip():
+        doc.paragraph(recipient_addr)
+    doc.spacer(4)
+
+
+def generate_annex_pdf(data: dict) -> bytes:
+    doc = PDFDoc("ANEKS DO UMOWY NAJMU")
+    no = _v(data, "annex_no", "1")
+    doc.heading(f"ANEKS NR {no} DO UMOWY NAJMU LOKALU")
+    doc.paragraph(f"zawarty w dniu {_v(data, 'date')} w miejscowości {_v(data, 'city')} pomiędzy:")
+    doc.paragraph(f"Wynajmującym: {_v(data, 'landlord_name')}", bold=True)
+    doc.paragraph(f"a Najemcą: {_v(data, 'tenant_name')}", bold=True)
+    doc.paragraph("zwanymi dalej łącznie Stronami.")
+    doc.spacer(3)
+    doc.paragraph(
+        f"Strony zgodnie postanawiają zmienić umowę najmu lokalu położonego pod adresem {_v(data, 'address')}, "
+        f"zawartą w dniu {_v(data, 'lease_date')} (dalej: Umowa), w następujący sposób:"
+    )
+
+    doc.section("§ 1. ZMIANY UMOWY")
+    items = []
+    if _is_set(data, "new_rent"):
+        start = f"od dnia {_v(data, 'rent_from')}" if _is_set(data, "rent_from") else "od dnia podpisania niniejszego aneksu"
+        items.append(f"Wysokość czynszu najmu wynosi {_v(data, 'new_rent')} PLN miesięcznie, {start}.")
+    if _is_set(data, "new_end_date"):
+        items.append(f"Okres obowiązywania Umowy zostaje przedłużony do dnia {_v(data, 'new_end_date')}.")
+    if _is_set(data, "other_changes"):
+        for line in str(data["other_changes"]).strip().splitlines():
+            if line.strip():
+                items.append(line.strip())
+    if not items:
+        items.append("(brak zmian)")
+    for i, text in enumerate(items, 1):
+        doc.paragraph(f"{i}. {text}")
+
+    doc.section("§ 2. POSTANOWIENIA KOŃCOWE")
+    doc.paragraph("1. Pozostałe postanowienia Umowy pozostają bez zmian.")
+    doc.paragraph("2. Aneks wchodzi w życie z dniem podpisania przez obie Strony.")
+    doc.paragraph("3. Aneks sporządzono w dwóch jednobrzmiących egzemplarzach, po jednym dla każdej ze Stron.")
+    doc.spacer(4)
+    doc.signature_block("Wynajmujący", "Najemca")
+    return doc.save()
+
+
+def generate_payment_demand_pdf(data: dict) -> bytes:
+    warn = bool(data.get("warn_termination"))
+    title = "WEZWANIE DO ZAPŁATY"
+    doc = PDFDoc(title)
+    _letter_header(
+        doc, data,
+        "Wynajmujący (nadawca)", _v(data, "landlord_name", ""), _v(data, "landlord_address", ""),
+        "Najemca (adresat)", _v(data, "tenant_name", ""), _v(data, "tenant_address", "") or _v(data, "address", ""),
+    )
+    doc.heading(title)
+    if warn:
+        doc.paragraph("wraz z uprzedzeniem o zamiarze wypowiedzenia umowy najmu", bold=True)
+        doc.spacer(2)
+
+    doc.paragraph(
+        f"Na podstawie umowy najmu lokalu położonego pod adresem {_v(data, 'address')}, zawartej w dniu "
+        f"{_v(data, 'lease_date')}, wzywam do zapłaty kwoty <b>{_v(data, 'amount')} PLN</b> tytułem: {_v(data, 'title')}."
+    )
+    if data.get("interest", True):
+        doc.paragraph(
+            "Do wskazanej kwoty należy doliczyć odsetki ustawowe za opóźnienie, liczone od dnia wymagalności "
+            "poszczególnych należności do dnia zapłaty."
+        )
+    if warn:
+        doc.paragraph(
+            "Zaległość obejmuje co najmniej trzy pełne okresy płatności. Jednocześnie, na podstawie art. 11 ust. 2 pkt 2 "
+            f"{_ACT}, uprzedzam o zamiarze wypowiedzenia umowy najmu i wyznaczam dodatkowy, miesięczny termin "
+            "do zapłaty zaległych i bieżących należności, liczony od dnia otrzymania niniejszego pisma."
+        )
+    else:
+        days = _v(data, "due_days", "7")
+        doc.paragraph(f"Zapłaty należy dokonać w terminie {days} dni od dnia otrzymania niniejszego wezwania.")
+    if _is_set(data, "bank_account"):
+        doc.paragraph(f"Wpłaty proszę dokonać przelewem na rachunek bankowy: <b>{_v(data, 'bank_account')}</b>.")
+    if warn:
+        doc.paragraph(
+            "W razie bezskutecznego upływu wyznaczonego terminu umowa najmu zostanie wypowiedziana z zachowaniem "
+            "terminu jednego miesiąca, na koniec miesiąca kalendarzowego. Dochodzenie zaległości na drodze sądowej "
+            "pozostaje bez uszczerbku dla wypowiedzenia."
+        )
+    else:
+        doc.paragraph(
+            "W przypadku braku zapłaty w wyznaczonym terminie sprawa zostanie skierowana na drogę postępowania "
+            "sądowego, co spowoduje dodatkowe koszty po stronie Najemcy."
+        )
+    doc.spacer(4)
+    doc.signature_block("Podpis Wynajmującego", "Potwierdzenie odbioru (data i podpis)")
+    return doc.save()
+
+
+def generate_termination_pdf(data: dict) -> bytes:
+    by_landlord = data.get("from_party", "landlord") != "tenant"
+    title = "WYPOWIEDZENIE UMOWY NAJMU LOKALU"
+    doc = PDFDoc(title)
+    addr = _v(data, "address")
+    if by_landlord:
+        _letter_header(
+            doc, data,
+            "Wynajmujący (nadawca)", _v(data, "landlord_name", ""), _v(data, "landlord_address", ""),
+            "Najemca (adresat)", _v(data, "tenant_name", ""), _v(data, "tenant_address", "") or _v(data, "address", ""),
+        )
+    else:
+        _letter_header(
+            doc, data,
+            "Najemca (nadawca)", _v(data, "tenant_name", ""), _v(data, "tenant_address", "") or _v(data, "address", ""),
+            "Wynajmujący (adresat)", _v(data, "landlord_name", ""), _v(data, "landlord_address", ""),
+        )
+    doc.heading(title)
+    end = _v(data, "end_date")
+
+    if by_landlord:
+        reason_key = _v(data, "reason", "arrears")
+        reason = _TERMINATION_REASONS.get(reason_key) or _v(data, "reason_text", "-")
+        doc.paragraph(
+            f"Na podstawie art. 11 {_ACT}, wypowiadam umowę najmu lokalu położonego pod adresem {addr}, "
+            f"zawartą w dniu {_v(data, 'lease_date')}."
+        )
+        doc.paragraph(f"<b>Przyczyna wypowiedzenia:</b> {reason}.")
+        if reason_key == "arrears" and _is_set(data, "warning_date"):
+            doc.paragraph(
+                f"Najemca został uprzedzony na piśmie z dnia {_v(data, 'warning_date')} o zamiarze wypowiedzenia umowy "
+                "i otrzymał dodatkowy, miesięczny termin do zapłaty zaległych i bieżących należności "
+                "(art. 11 ust. 2 pkt 2 ustawy). Zaległości nie zostały uregulowane."
+            )
+        if reason_key == "arrears" and _is_set(data, "arrears_info"):
+            doc.paragraph(f"Zaległość: {_v(data, 'arrears_info')}.")
+        doc.paragraph(f"Umowa najmu ulega rozwiązaniu z dniem <b>{end}</b>.")
+        doc.paragraph(
+            "Wzywam do opróżnienia i wydania lokalu najpóźniej w dniu rozwiązania umowy oraz do uzgodnienia terminu "
+            "spisania protokołu zdawczo-odbiorczego. Kaucja zostanie rozliczona po odbiorze lokalu, zgodnie z umową."
+        )
+    else:
+        doc.paragraph(f"Niniejszym wypowiadam umowę najmu lokalu położonego pod adresem {addr}, zawartą w dniu {_v(data, 'lease_date')}.")
+        doc.paragraph(
+            f"Umowa ulega rozwiązaniu z dniem <b>{end}</b>, z zachowaniem okresu wypowiedzenia przewidzianego "
+            "w umowie lub w przepisach prawa."
+        )
+        doc.paragraph(
+            "Zobowiązuję się opróżnić lokal i wydać klucze najpóźniej w dniu rozwiązania umowy. Proszę o uzgodnienie "
+            "terminu spisania protokołu zdawczo-odbiorczego oraz o rozliczenie kaucji i opłat za media."
+        )
+    if _is_set(data, "extra"):
+        doc.paragraph(str(data["extra"]).strip())
+    doc.spacer(4)
+    doc.signature_block("Podpis", "Potwierdzenie odbioru (data i podpis)")
+    return doc.save()

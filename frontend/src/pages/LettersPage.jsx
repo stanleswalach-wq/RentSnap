@@ -1,0 +1,253 @@
+import { useState, useEffect } from "react";
+import { Mail } from "lucide-react";
+import { Field, TextInput, SectionTitle } from "@/components/FormBits";
+import { downloadPdf } from "@/lib/pdf";
+import PropertyPicker from "@/components/PropertyPicker";
+import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
+
+const KINDS = [
+  { id: "aneks", label: "Aneks do umowy", file: "aneks-do-umowy.pdf" },
+  { id: "wezwanie", label: "Wezwanie do zapłaty", file: "wezwanie-do-zaplaty.pdf" },
+  { id: "wypowiedzenie", label: "Wypowiedzenie umowy", file: "wypowiedzenie-umowy-najmu.pdf" },
+];
+
+const SELECT_CLASS = "w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent transition-colors";
+const AREA_CLASS = SELECT_CLASS;
+
+const INITIAL = {
+  city: "", date: "", address: "", lease_date: "",
+  landlord_name: "", landlord_address: "", tenant_name: "", tenant_address: "",
+  // aneks
+  annex_no: "1", new_rent: "", rent_from: "", new_end_date: "", other_changes: "",
+  // wezwanie
+  amount: "", title: "", due_days: "7", bank_account: "", interest: true, warn_termination: false,
+  // wypowiedzenie
+  from_party: "landlord", reason: "arrears", reason_text: "", warning_date: "", arrears_info: "", end_date: "", extra: "",
+};
+
+// Ostatni dzień miesiąca następującego po miesiącu daty (DD.MM.RRRR) – wypowiedzenie "na miesiąc naprzód, na koniec miesiąca"
+function endOfNextMonth(dateStr) {
+  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec((dateStr || "").trim());
+  if (!m) return "";
+  const d = new Date(Number(m[3]), Number(m[2]) - 1 + 2, 0);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+}
+
+function Note({ children }) {
+  return (
+    <div className="text-xs text-ink/70 bg-cream/60 border border-ink/10 rounded px-4 py-3 leading-relaxed">{children}</div>
+  );
+}
+
+export default function LettersPage() {
+  const [kind, setKind] = useState("wezwanie");
+  const [f, setF] = useState(INITIAL);
+  const [busy, setBusy] = useState(false);
+  const { profile, properties } = useSavedData();
+  const set = (k) => (e) => setF((prev) => ({ ...prev, [k]: e.target.value }));
+  const setBool = (k) => (e) => setF((prev) => ({ ...prev, [k]: e.target.checked }));
+
+  useEffect(() => {
+    if (!profile) return;
+    setF((prev) => ({
+      ...prev,
+      landlord_name: prev.landlord_name || profile.name || "",
+      landlord_address: prev.landlord_address || profile.address || "",
+      city: prev.city || profile.city || "",
+      date: prev.date || todayPl(),
+    }));
+  }, [profile]);
+
+  const pickProperty = (p) => {
+    setF((prev) => ({
+      ...prev,
+      address: p.address || prev.address,
+      tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
+    }));
+  };
+
+  const generate = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const k = KINDS.find((x) => x.id === kind);
+      await downloadPdf("/documents/letter", { ...f, kind }, k.file);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const landlordTermination = kind === "wypowiedzenie" && f.from_party === "landlord";
+
+  return (
+    <form onSubmit={generate} data-testid="letters-page">
+      <SectionTitle>Gotowe Pisma</SectionTitle>
+      <p className="text-sm text-ink/60 mb-6">
+        Aneks do umowy, wezwanie do zapłaty i wypowiedzenie. Dane wynajmującego, lokalu i najemcy uzupełniają się same.
+      </p>
+
+      <div className="flex flex-wrap gap-2 mb-6" role="tablist" data-testid="letters-tabs">
+        {KINDS.map((k) => (
+          <button
+            key={k.id}
+            type="button"
+            role="tab"
+            aria-selected={kind === k.id}
+            data-testid={`letters-tab-${k.id}`}
+            onClick={() => setKind(k.id)}
+            className={`px-5 py-2.5 rounded text-xs uppercase tracking-wider font-bold border transition-colors ${
+              kind === k.id ? "bg-ink text-ground border-ink" : "bg-white text-ink/70 border-ink/20 hover:border-ink"
+            }`}
+          >
+            {k.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="bg-white border border-ink/10 rounded p-6 space-y-5">
+        <PropertyPicker properties={properties} onPick={pickProperty} />
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Miejscowość"><TextInput required testid="letter-city" value={f.city} onChange={set("city")} placeholder="Warszawa" /></Field>
+          <Field label="Data pisma"><TextInput required testid="letter-date" value={f.date} onChange={set("date")} placeholder="01.03.2026" /></Field>
+        </div>
+        <Field label="Adres lokalu"><TextInput required testid="letter-address" value={f.address} onChange={set("address")} /></Field>
+        <Field label="Data zawarcia umowy najmu"><TextInput required testid="letter-lease-date" value={f.lease_date} onChange={set("lease_date")} placeholder="01.03.2025" /></Field>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Wynajmujący (imię i nazwisko / firma)"><TextInput required testid="letter-landlord" value={f.landlord_name} onChange={set("landlord_name")} /></Field>
+          {kind !== "aneks" && (
+            <Field label="Adres wynajmującego"><TextInput testid="letter-landlord-address" value={f.landlord_address} onChange={set("landlord_address")} placeholder="Zapisz go raz w Moje lokale → Moje dane" /></Field>
+          )}
+          <Field label="Najemca (imię i nazwisko)"><TextInput required testid="letter-tenant" value={f.tenant_name} onChange={set("tenant_name")} /></Field>
+          {kind !== "aneks" && (
+            <Field label="Adres najemcy (puste = adres lokalu)"><TextInput testid="letter-tenant-address" value={f.tenant_address} onChange={set("tenant_address")} /></Field>
+          )}
+        </div>
+
+        {kind === "aneks" && (
+          <>
+            <h4 className="font-display uppercase text-base pt-2">Co się zmienia? (wypełnij to, co potrzebne)</h4>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Field label="Numer aneksu"><TextInput testid="annex-no" value={f.annex_no} onChange={set("annex_no")} /></Field>
+              <Field label="Nowy czynsz (PLN / mies.)"><TextInput testid="annex-rent" value={f.new_rent} onChange={set("new_rent")} placeholder="2600" /></Field>
+              <Field label="Obowiązuje od dnia"><TextInput testid="annex-rent-from" value={f.rent_from} onChange={set("rent_from")} placeholder="01.01.2027" /></Field>
+            </div>
+            <Field label="Przedłużenie umowy do dnia"><TextInput testid="annex-end" value={f.new_end_date} onChange={set("new_end_date")} placeholder="28.02.2028" /></Field>
+            <Field label="Inne zmiany (każda w osobnej linii)">
+              <textarea data-testid="annex-other" rows={3} value={f.other_changes} onChange={set("other_changes")} className={AREA_CLASS} placeholder="np. Najemca może trzymać w lokalu psa." />
+            </Field>
+            <Note>
+              Uwaga: przy <b>najmie okazjonalnym</b> zmiana okresu najmu zwykle wymaga ponownego dopełnienia formalności
+              (oświadczenie notarialne najemcy o poddaniu się egzekucji, wskazanie lokalu do zamieszkania). Sprawdź to z notariuszem lub prawnikiem.
+            </Note>
+          </>
+        )}
+
+        {kind === "wezwanie" && (
+          <>
+            <h4 className="font-display uppercase text-base pt-2">Zaległość</h4>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field label="Kwota do zapłaty (PLN)"><TextInput required testid="demand-amount" value={f.amount} onChange={set("amount")} placeholder="7500" /></Field>
+              <Field label="Termin zapłaty (dni od otrzymania)"><TextInput testid="demand-days" value={f.due_days} onChange={set("due_days")} placeholder="7" disabled={f.warn_termination} /></Field>
+            </div>
+            <Field label="Tytuł zaległości"><TextInput required testid="demand-title" value={f.title} onChange={set("title")} placeholder="np. zaległy czynsz za październik, listopad i grudzień 2026" /></Field>
+            <Field label="Numer konta do wpłaty (opcjonalnie)"><TextInput testid="demand-account" value={f.bank_account} onChange={set("bank_account")} placeholder="12 3456 7890 1234 5678 9012 3456" /></Field>
+            <label className="flex items-start gap-3 text-sm cursor-pointer">
+              <input type="checkbox" data-testid="demand-interest" checked={f.interest} onChange={setBool("interest")} className="mt-1" />
+              <span>Dolicz odsetki ustawowe za opóźnienie</span>
+            </label>
+            <label className="flex items-start gap-3 text-sm cursor-pointer">
+              <input type="checkbox" data-testid="demand-warn" checked={f.warn_termination} onChange={setBool("warn_termination")} className="mt-1" />
+              <span>
+                Zaległość obejmuje co najmniej <b>3 pełne okresy płatności</b>, więc dodaj uprzedzenie o zamiarze wypowiedzenia
+                umowy i miesięczny dodatkowy termin (art. 11 ust. 2 pkt 2 ustawy o ochronie praw lokatorów).
+              </span>
+            </label>
+            <Note>
+              Wezwanie najlepiej wysłać <b>listem poleconym za potwierdzeniem odbioru</b> i zachować kopię oraz dowód nadania.
+              Wypowiedzenie umowy z powodu zaległości jest skuteczne dopiero po takim pisemnym uprzedzeniu i upływie miesięcznego terminu.
+            </Note>
+          </>
+        )}
+
+        {kind === "wypowiedzenie" && (
+          <>
+            <h4 className="font-display uppercase text-base pt-2">Wypowiedzenie</h4>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field label="Kto wypowiada umowę?">
+                <select data-testid="term-from" value={f.from_party} onChange={set("from_party")} className={SELECT_CLASS}>
+                  <option value="landlord">Wynajmujący</option>
+                  <option value="tenant">Najemca</option>
+                </select>
+              </Field>
+              <Field label="Umowa rozwiązuje się z dniem">
+                <div className="flex gap-2">
+                  <TextInput required testid="term-end" value={f.end_date} onChange={set("end_date")} placeholder="31.01.2027" />
+                  {landlordTermination && (
+                    <button
+                      type="button"
+                      data-testid="term-suggest-end"
+                      onClick={() => setF((prev) => ({ ...prev, end_date: endOfNextMonth(prev.date) }))}
+                      className="shrink-0 border border-ink/30 rounded px-3 text-xs uppercase tracking-wider font-bold hover:border-ink transition-colors"
+                      title="Koniec miesiąca następującego po dacie pisma"
+                    >
+                      Wstaw
+                    </button>
+                  )}
+                </div>
+              </Field>
+            </div>
+
+            {landlordTermination && (
+              <>
+                <Field label="Przyczyna wypowiedzenia (wymagana przez ustawę)">
+                  <select data-testid="term-reason" value={f.reason} onChange={set("reason")} className={SELECT_CLASS}>
+                    <option value="arrears">Zaległość w czynszu za co najmniej 3 pełne okresy płatności</option>
+                    <option value="misuse">Używanie lokalu sprzecznie z umową / rażące naruszanie porządku</option>
+                    <option value="sublease">Podnajem lub oddanie lokalu bez pisemnej zgody</option>
+                    <option value="other">Inna przyczyna (wpisz poniżej)</option>
+                  </select>
+                </Field>
+                {f.reason === "other" && (
+                  <Field label="Opis przyczyny"><TextInput required testid="term-reason-text" value={f.reason_text} onChange={set("reason_text")} /></Field>
+                )}
+                {f.reason === "arrears" && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <Field label="Data pisemnego uprzedzenia (wezwania)"><TextInput required testid="term-warning-date" value={f.warning_date} onChange={set("warning_date")} placeholder="15.11.2026" /></Field>
+                    <Field label="Wysokość zaległości (opcjonalnie)"><TextInput testid="term-arrears" value={f.arrears_info} onChange={set("arrears_info")} placeholder="7500 PLN za X–XII 2026" /></Field>
+                  </div>
+                )}
+                <Note>
+                  Wynajmujący może wypowiedzieć najem lokalu mieszkalnego <b>tylko z przyczyn wskazanych w ustawie</b> o ochronie praw lokatorów
+                  (art. 11), pismem z podaną przyczyną, zwykle na miesiąc naprzód, na koniec miesiąca. Przy zaległości najpierw wyślij
+                  <b> wezwanie z uprzedzeniem</b> (zakładka „Wezwanie do zapłaty”) i poczekaj miesiąc. Przycisk „Wstaw” podpowiada koniec
+                  miesiąca następującego po dacie pisma (liczy się dzień doręczenia). Wypowiedzenie z innej przyczyny może być nieskuteczne,
+                  skonsultuj je z prawnikiem.
+                </Note>
+              </>
+            )}
+            {!landlordTermination && (
+              <Note>
+                Okres wypowiedzenia zależy od zapisów w Twojej umowie (przy umowie na czas nieokreślony zwykle 1-3 miesiące).
+                Wpisz datę zgodną z umową.
+              </Note>
+            )}
+            <Field label="Dodatkowe zdanie w piśmie (opcjonalnie)">
+              <textarea data-testid="term-extra" rows={2} value={f.extra} onChange={set("extra")} className={AREA_CLASS} />
+            </Field>
+          </>
+        )}
+      </div>
+
+      <p className="text-xs text-ink/50 mt-4">
+        Pisma to szablony przygotowane na podstawie przepisów, nie porada prawna. W sprawach spornych lub o dużej kwocie skonsultuj treść z prawnikiem.
+      </p>
+
+      <button type="submit" disabled={busy} data-testid="letter-generate-button" className="mt-6 inline-flex items-center gap-2 bg-accent text-white font-display uppercase tracking-wider text-base px-8 py-4 rounded hover:bg-accent-dark transition-colors disabled:opacity-50">
+        <Mail size={18} /> {busy ? "Generowanie..." : "Generuj pismo PDF"}
+      </button>
+    </form>
+  );
+}

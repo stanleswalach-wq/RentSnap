@@ -28,9 +28,12 @@ import secrets
 from html import escape as html_escape
 
 from pdf_documents import (
+    generate_annex_pdf,
     generate_deposit_pdf,
     generate_lease_pdf,
+    generate_payment_demand_pdf,
     generate_protocol_pdf,
+    generate_termination_pdf,
     generate_utilities_pdf,
 )
 
@@ -469,6 +472,7 @@ class ProfileIn(BaseModel):
     name: Optional[str] = ""
     id_number: Optional[str] = ""
     city: Optional[str] = ""
+    address: Optional[str] = ""
 
 @api_router.get("/profile")
 async def get_profile(user: dict = Depends(get_current_user)):
@@ -477,6 +481,7 @@ async def get_profile(user: dict = Depends(get_current_user)):
         "name": doc.get("name", ""),
         "id_number": doc.get("id_number", ""),
         "city": doc.get("city", ""),
+        "address": doc.get("address", ""),
     }
 
 @api_router.put("/profile")
@@ -485,6 +490,7 @@ async def save_profile(data: ProfileIn, user: dict = Depends(get_current_user)):
         "name": (data.name or "").strip()[:200],
         "id_number": (data.id_number or "").strip()[:100],
         "city": (data.city or "").strip()[:100],
+        "address": (data.address or "").strip()[:200],
     }
     await db.profiles.update_one({"user_id": user["id"]}, {"$set": fields}, upsert=True)
     return fields
@@ -528,6 +534,53 @@ class LeaseIn(BaseModel):
 async def lease_pdf(data: LeaseIn, user: dict = Depends(get_verified_user)):
     pdf = generate_lease_pdf(data.model_dump())
     return pdf_response(pdf, "umowa-najmu.pdf")
+
+LETTER_KINDS = {
+    "aneks": (generate_annex_pdf, "aneks-do-umowy.pdf"),
+    "wezwanie": (generate_payment_demand_pdf, "wezwanie-do-zaplaty.pdf"),
+    "wypowiedzenie": (generate_termination_pdf, "wypowiedzenie-umowy-najmu.pdf"),
+}
+
+class LetterIn(BaseModel):
+    kind: str
+    city: str = ""
+    date: str = ""
+    address: str = ""
+    lease_date: str = ""
+    landlord_name: str = ""
+    landlord_address: str = ""
+    tenant_name: str = ""
+    tenant_address: str = ""
+    # aneks
+    annex_no: str = "1"
+    new_rent: str = ""
+    rent_from: str = ""
+    new_end_date: str = ""
+    other_changes: str = ""
+    # wezwanie
+    amount: str = ""
+    title: str = ""
+    due_days: str = "7"
+    bank_account: str = ""
+    interest: bool = True
+    warn_termination: bool = False
+    # wypowiedzenie
+    from_party: str = "landlord"
+    reason: str = "arrears"
+    reason_text: str = ""
+    warning_date: str = ""
+    arrears_info: str = ""
+    end_date: str = ""
+    extra: str = ""
+
+@api_router.post("/documents/letter")
+async def letter_pdf(data: LetterIn, user: dict = Depends(get_verified_user)):
+    if data.kind not in LETTER_KINDS:
+        raise HTTPException(status_code=422, detail="Nieznany rodzaj pisma")
+    generator, filename = LETTER_KINDS[data.kind]
+    payload = {k: (v[:2000] if isinstance(v, str) else v) for k, v in data.model_dump().items()}
+    pdf = generator(payload)
+    return pdf_response(pdf, filename)
 
 class DepositIn(BaseModel):
     city: str = ""

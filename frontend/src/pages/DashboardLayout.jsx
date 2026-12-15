@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import axios from "axios";
 import { toast } from "sonner";
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
-import { Building2, FileText, HandCoins, ClipboardCheck, Zap, LogOut } from "lucide-react";
+import { Building2, FileText, HandCoins, ClipboardCheck, Zap, Mail, LogOut } from "lucide-react";
 import { useAuth, formatApiError } from "@/context/AuthContext";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -13,13 +13,27 @@ const NAV = [
   { to: "/panel/kaucja", label: "Potwierdzenie kaucji", icon: HandCoins, testid: "nav-deposit" },
   { to: "/panel/protokol", label: "Protokół zdawczy", icon: ClipboardCheck, testid: "nav-protocol" },
   { to: "/panel/media", label: "Rozliczenie mediów", icon: Zap, testid: "nav-utilities" },
+  { to: "/panel/pisma", label: "Pisma (aneks, wezwanie)", icon: Mail, testid: "nav-letters" },
 ];
 
 export default function DashboardLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const navigate = useNavigate();
 
   const [resending, setResending] = useState(false);
+
+  // Gdy konto czeka na potwierdzenie, po powrocie do tej karty (np. po kliknięciu linku z maila) odświeżamy dane konta
+  const unverified = user?.email_verified === false;
+  useEffect(() => {
+    if (!unverified) return undefined;
+    const onFocus = () => refreshUser();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [unverified, refreshUser]);
 
   const resendVerification = async () => {
     setResending(true);

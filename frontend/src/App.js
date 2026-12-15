@@ -10,6 +10,7 @@ import LeasePage from "@/pages/LeasePage";
 import DepositPage from "@/pages/DepositPage";
 import ProtocolPage from "@/pages/ProtocolPage";
 import UtilitiesPage from "@/pages/UtilitiesPage";
+import LettersPage from "@/pages/LettersPage";
 import ForgotPassword from "@/pages/ForgotPassword";
 import ResetPassword from "@/pages/ResetPassword";
 import VerifyEmail from "@/pages/VerifyEmail";
@@ -55,6 +56,7 @@ function App() {
               <Route path="kaucja" element={<DepositPage />} />
               <Route path="protokol" element={<ProtocolPage />} />
               <Route path="media" element={<UtilitiesPage />} />
+              <Route path="pisma" element={<LettersPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

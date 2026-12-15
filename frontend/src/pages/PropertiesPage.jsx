@@ -33,7 +33,7 @@ export default function PropertiesPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [profile, setProfile] = useState({ name: "", id_number: "", city: "" });
+  const [profile, setProfile] = useState({ name: "", id_number: "", city: "", address: "" });
   const [idType, setIdType] = useState("PESEL");
   const [idNumber, setIdNumber] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
@@ -51,7 +51,7 @@ export default function PropertiesPage() {
     load();
     axios.get(`${API}/profile`, { withCredentials: true })
       .then((res) => {
-        const data = { name: "", id_number: "", city: "", ...(res.data || {}) };
+        const data = { name: "", id_number: "", city: "", address: "", ...(res.data || {}) };
         setProfile(data);
         const parsed = parseId(data.id_number);
         setIdType(parsed.type || (parsed.number ? "" : "PESEL"));
@@ -150,6 +150,7 @@ export default function PropertiesPage() {
             </div>
           </Field>
           <Field label="Miejscowość (domyślna)"><TextInput testid="profile-city" placeholder="Warszawa" value={profile.city} onChange={(e) => setProfile({ ...profile, city: e.target.value })} /></Field>
+          <Field label="Adres korespondencyjny (do pism)"><TextInput testid="profile-address" placeholder="ul. Przykładowa 1, 00-001 Warszawa" value={profile.address || ""} onChange={(e) => setProfile({ ...profile, address: e.target.value })} /></Field>
         </div>
         <button type="submit" disabled={savingProfile} data-testid="profile-save-button" className="mt-5 inline-flex items-center gap-2 bg-ink text-ground text-xs uppercase tracking-wider font-bold px-6 py-3 rounded hover:bg-coal transition-colors disabled:opacity-50">
           <Save size={15} /> {savingProfile ? "Zapisywanie..." : "Zapisz moje dane"}
