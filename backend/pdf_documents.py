@@ -81,7 +81,6 @@ def _draw_signatures(doc, data, left_label="Podpis Wynajmującego", right_label=
 
 
 def generate_lease_pdf(data: dict) -> bytes:
-    print("Otrzymane dane w PDF:", data.get("custom_texts"))
     occasional = bool(data.get("occasional"))
     title = "UMOWA NAJMU OKAZJONALNEGO LOKALU MIESZKALNEGO" if occasional else "UMOWA NAJMU LOKALU MIESZKALNEGO"
     doc = PDFDoc(title)
@@ -94,7 +93,13 @@ def generate_lease_pdf(data: dict) -> bytes:
     doc.paragraph(f"2. Najemcą: {_v(data, 'tenant_name')} ({_v(data, 'tenant_id')}), zwanym dalej \u201eNajemcą\u201d.")
     doc.spacer(2)
 
-    doc.section("§ 1. PRZEDMIOT NAJMU")
+    counter = [0]
+
+    def section(name):
+        counter[0] += 1
+        doc.section(f"\u00a7 {counter[0]}. {name}")
+
+    section("PRZEDMIOT NAJMU")
     doc.paragraph(
         f"1. Wynajmujący oświadcza, że jest właścicielem lokalu mieszkalnego położonego pod adresem: "
         f"{_v(data, 'address')}, o powierzchni {_v(data, 'area')} m\u00b2.\n"
@@ -104,46 +109,109 @@ def generate_lease_pdf(data: dict) -> bytes:
     if kw:
         doc.paragraph(f"3. Dla lokalu prowadzona jest księga wieczysta o numerze: {kw}.")
 
-    doc.section("§ 2. CZAS TRWANIA UMOWY")
+    section("CZAS TRWANIA UMOWY")
     doc.paragraph(
         f"Umowa zostaje zawarta na czas określony: od dnia {_v(data, 'start_date')} do dnia {_v(data, 'end_date')}."
     )
 
-    doc.section("§ 3. CZYNSZ I OPŁATY")
-    doc.paragraph(
-        f"1. Miesięczny czynsz najmu wynosi {_v(data, 'rent_amount')} PLN.\n"
+    section("CZYNSZ")
+    rent_lines = [
+        f"1. Miesięczny czynsz najmu wynosi {_v(data, 'rent_amount')} PLN.",
         f"2. Czynsz płatny jest z góry do dnia {_v(data, 'payment_day')} każdego miesiąca "
-        "na wskazany rachunek bankowy Wynajmującego."
-    )
+        "na wskazany rachunek bankowy Wynajmującego"
+        + (f": {_v(data, 'bank_account')}." if _is_set(data, "bank_account") else "."),
+    ]
+    doc.paragraph("\n".join(rent_lines))
 
-    doc.section("§ 4. KAUCJA ZABEZPIECZAJĄCA")
+    section("OPŁATY ZA MEDIA I EKSPLOATACJĘ")
+    media_mode = _v(data, "media_mode", "direct")
+    media_lines = []
+    if media_mode == "advance":
+        advance = _v(data, "media_advance", "-")
+        media_lines.append(
+            f"1. Najemca płaci Wynajmującemu wraz z czynszem zaliczkę na media w wysokości {advance} PLN miesięcznie. "
+            "Zaliczki są rozliczane według faktycznego zużycia (wskazania liczników, rozliczenia dostawców lub zarządcy budynku); "
+            "nadwyżkę lub niedobór Strony wyrównują w terminie 14 dni od rozliczenia."
+        )
+    elif media_mode == "included":
+        media_lines.append(
+            "1. Opłaty za media (energia elektryczna, woda, gaz, ogrzewanie) są wliczone w czynsz najmu. "
+            "Najemca ponosi dodatkowo koszty internetu i telewizji, jeśli z nich korzysta."
+        )
+    else:
+        media_lines.append(
+            "1. Najemca ponosi koszty zużycia mediów (energia elektryczna, woda, gaz, ogrzewanie zgodnie z rozliczeniem "
+            "zarządcy budynku, internet i telewizja) według wskazań liczników i płaci je bezpośrednio dostawcom "
+            "lub zarządcy budynku."
+        )
+    if _v(data, "admin_mode", "landlord") == "tenant":
+        media_lines.append(
+            "2. Najemca pokrywa opłaty eksploatacyjne na rzecz zarządcy budynku (czynsz administracyjny), "
+            "z wyłączeniem funduszu remontowego i innych opłat o charakterze inwestycyjnym, które pokrywa Wynajmujący."
+        )
+    else:
+        media_lines.append(
+            "2. Czynsz administracyjny (opłaty na rzecz wspólnoty lub spółdzielni, w tym fundusz remontowy) pokrywa Wynajmujący."
+        )
+    media_lines.append(
+        "3. Stany liczników w dniu wydania i zwrotu lokalu zostaną spisane w protokole zdawczo-odbiorczym."
+    )
+    doc.paragraph("\n".join(media_lines))
+
+    section("KAUCJA ZABEZPIECZAJĄCA")
     doc.paragraph(
         f"1. Tytułem zabezpieczenia ewentualnych roszczeń, Najemca wpłaca kaucję w wysokości "
         f"{_v(data, 'deposit_amount')} PLN.\n"
-        "2. Kaucja podlega zwrotu w ciągu 30 dni od dnia opróżnienia lokalu, po potrąceniu ewentualnych należności."
+        "2. Kaucja podlega zwrotowi w ciągu 30 dni od dnia opróżnienia lokalu, po potrąceniu ewentualnych należności."
     )
 
-    rules_no = 5
     if occasional:
-        doc.section("§ 5. NAJEM OKAZJONALNY I OŚWIADCZENIE O EGZEKUCJI")
+        section("NAJEM OKAZJONALNY I OŚWIADCZENIE O EGZEKUCJI")
         doc.paragraph(
             "1. Niniejsza umowa jest umową najmu okazjonalnego lokalu w rozumieniu Ustawy o ochronie praw lokatorów.\n"
             "2. Najemca dołączył do niniejszej umowy oświadczenie w formie aktu notarialnego, w którym poddał się "
-            "egzekucji i zobowiązał się do opróżnienia i wydania lokalu w terminie.\n"
+            "egzekucji i zobowiązał się do opróżnienia i wydania lokalu w terminie wskazanym w żądaniu Wynajmującego.\n"
             f"3. Jako lokal zastępczy na wypadek egzekucji Najemca wskazał adres: {_v(data, 'alt_address')}, "
-            f"którego właścicielem jest {_v(data, 'alt_owner')}."
+            f"którego właścicielem jest {_v(data, 'alt_owner')}. Najemca dołączył oświadczenie właściciela tego lokalu "
+            "o wyrażeniu zgody na zamieszkanie Najemcy i osób z nim zamieszkujących, z podpisem poświadczonym notarialnie.\n"
+            "4. Wynajmujący zgłosi zawarcie umowy właściwemu naczelnikowi urzędu skarbowego w terminie 14 dni "
+            "od dnia rozpoczęcia najmu."
         )
-        rules_no = 6
 
-    doc.section(f"§ {rules_no}. ZASADY UŻYTKOWANIA LOKALU I OGRANICZENIA")
+    section("WYPOWIEDZENIE UMOWY I ZWROT LOKALU")
+    notice = _v(data, "notice_months", "1")
+    term_lines = []
+    if notice in ("none", "brak"):
+        term_lines.append(
+            "1. Strony wyłączają możliwość wypowiedzenia umowy przez Najemcę przed upływem okresu, na który została zawarta, "
+            "z wyjątkiem przypadków przewidzianych w przepisach prawa."
+        )
+    else:
+        term_lines.append(
+            f"1. Najemca może wypowiedzieć umowę przed upływem okresu, na który została zawarta, z zachowaniem "
+            f"{notice}-miesięcznego okresu wypowiedzenia, ze skutkiem na koniec miesiąca kalendarzowego."
+        )
+    term_lines.append(
+        "2. Wynajmujący może wypowiedzieć umowę w przypadkach i na zasadach przewidzianych w przepisach "
+        "Ustawy o ochronie praw lokatorów."
+    )
+    term_lines.append("3. Wypowiedzenie wymaga formy pisemnej.")
+    term_lines.append(
+        "4. W dniu rozwiązania lub wygaśnięcia umowy Najemca zwróci lokal wraz z kompletem kluczy w stanie niepogorszonym "
+        "ponad zużycie wynikające z prawidłowego używania, co zostanie potwierdzone protokołem zdawczo-odbiorczym."
+    )
+    doc.paragraph("\n".join(term_lines))
+
+    section("ZASADY UŻYTKOWANIA LOKALU I OGRANICZENIA")
     i = 1
     clauses = data.get("clauses", {}) or {}
-    
+
     if clauses.get("no_smoking", True):
         doc.paragraph(
             f"{i}. W lokalu obowiązuje bezwzględny zakaz palenia wyrobów tytoniowych, e-papierosów oraz podgrzewaczy "
-            f"tytoniu. Naruszenie zakazu wiąże się z obowiązkiem pokrycia kosztów ozonowania/malowania lokalu oraz "
-            f"zapłatą kary umownej w wysokości {_v(data, 'smoking_penalty', '1000')} PLN."
+            f"tytoniu. Za naruszenie zakazu Najemca zapłaci karę umowną w wysokości {_v(data, 'smoking_penalty', '1000')} PLN. "
+            "Zapłata kary nie wyłącza prawa Wynajmującego do dochodzenia odszkodowania uzupełniającego do wysokości "
+            "rzeczywiście poniesionej szkody (np. koszty ozonowania lub malowania lokalu), z zaliczeniem zapłaconej kary."
         )
         i += 1
     if clauses.get("no_sublet", True):
@@ -174,11 +242,10 @@ def generate_lease_pdf(data: dict) -> bytes:
                 doc.paragraph(f"{i}. {clause_content}")
                 i += 1
 
-    final_no = rules_no + 1
     furniture = (data.get("furniture") or "").strip()
     appliances = (data.get("appliances") or "").strip()
     if furniture or appliances:
-        doc.section(f"§ {final_no}. WYPOSAŻENIE LOKALU")
+        section("WYPOSAŻENIE LOKALU")
         lines = ["Lokal zostaje oddany Najemcy z następującym wyposażeniem:"]
         if furniture:
             lines.append(f"- meble i wyposażenie: {furniture}")
@@ -189,16 +256,16 @@ def generate_lease_pdf(data: dict) -> bytes:
             "który stanowi integralną część umowy."
         )
         doc.paragraph("\n".join(lines))
-        final_no += 1
 
-    doc.section(f"§ {final_no}. POSTANOWIENIA KOŃCOWE")
+    section("POSTANOWIENIA KOŃCOWE")
     doc.paragraph(
         "1. W sprawach nieuregulowanych niniejszą umową mają zastosowanie przepisy Kodeksu Cywilnego oraz "
         "Ustawy o ochronie praw lokatorów.\n"
-        "2. Umowę sporządzono w dwóch jednobrzmiących egzemplarzach, po jednym dla każdej ze stron."
+        "2. Wszelkie zmiany umowy wymagają formy pisemnej pod rygorem nieważności.\n"
+        "3. Umowę sporządzono w dwóch jednobrzmiących egzemplarzach, po jednym dla każdej ze stron."
     )
     doc.spacer(4)
-    
+
     _draw_signatures(doc, data, "Podpis Wynajmującego", "Podpis Najemcy")
     return doc.save()
 

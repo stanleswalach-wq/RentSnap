@@ -30,6 +30,7 @@ export default function LeasePage() {
     rent_amount: "", deposit_amount: "", payment_day: "",
     start_date: "", end_date: "", alt_address: "", alt_owner: "",
     smoking_penalty: "1000",
+    bank_account: "", media_mode: "direct", media_advance: "", admin_mode: "landlord", notice_months: "1",
   });
 
   const [clauses, setClauses] = useState({ 
@@ -60,6 +61,7 @@ export default function LeasePage() {
       ...prev,
       landlord_name: prev.landlord_name || profile.name || "",
       landlord_id: prev.landlord_id || profile.id_number || "",
+      bank_account: prev.bank_account || profile.bank_account || "",
       city: prev.city || profile.city || "",
       date: prev.date || todayPl(),
     }));
@@ -161,6 +163,7 @@ export default function LeasePage() {
           <Field label="Metraż (m²)"><TextInput testid="lease-area" value={f.area} onChange={set("area")} placeholder="45" /></Field>
           <Field label="Dzień płatności czynszu"><TextInput testid="lease-payment-day" value={f.payment_day} onChange={set("payment_day")} placeholder="10" /></Field>
         </div>
+        <Field label="Numer rachunku do wpłat czynszu"><TextInput testid="lease-bank-account" value={f.bank_account} onChange={set("bank_account")} placeholder="Zapisz go raz w Moje lokale → Moje dane" /></Field>
 
         <h4 className="font-display uppercase text-base pt-2">Dane Wynajmującego</h4>
         <Field label="Imię i nazwisko / Firma"><TextInput required testid="lease-landlord-name" value={f.landlord_name} onChange={set("landlord_name")} /></Field>
@@ -184,8 +187,49 @@ export default function LeasePage() {
           <Field label="Data do"><TextInput required testid="lease-end" value={f.end_date} onChange={set("end_date")} placeholder="28.02.2027" /></Field>
         </div>
 
+        <h4 className="font-display uppercase text-base pt-2">Media i opłaty</h4>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Kto płaci za media (prąd, woda, gaz)?">
+            <select data-testid="lease-media-mode" value={f.media_mode} onChange={set("media_mode")} className="w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent">
+              <option value="direct">Najemca płaci według liczników bezpośrednio dostawcom</option>
+              <option value="advance">Najemca płaci zaliczkę razem z czynszem (rozliczana)</option>
+              <option value="included">Media wliczone w czynsz</option>
+            </select>
+          </Field>
+          <Field label="Czynsz administracyjny (wspólnota / spółdzielnia)">
+            <select data-testid="lease-admin-mode" value={f.admin_mode} onChange={set("admin_mode")} className="w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent">
+              <option value="landlord">Płaci Wynajmujący</option>
+              <option value="tenant">Płaci Najemca (fundusz remontowy zawsze Wynajmujący)</option>
+            </select>
+          </Field>
+        </div>
+        {f.media_mode === "advance" && (
+          <Field label="Miesięczna zaliczka na media (PLN)"><TextInput required testid="lease-media-advance" value={f.media_advance} onChange={set("media_advance")} placeholder="300" /></Field>
+        )}
+
+        <h4 className="font-display uppercase text-base pt-2">Wcześniejsze wypowiedzenie</h4>
+        <Field label="Czy Najemca może wypowiedzieć umowę przed końcem okresu?">
+          <select data-testid="lease-notice" value={f.notice_months} onChange={set("notice_months")} className="w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent">
+            <option value="1">Tak, z 1-miesięcznym okresem wypowiedzenia</option>
+            <option value="2">Tak, z 2-miesięcznym okresem wypowiedzenia</option>
+            <option value="3">Tak, z 3-miesięcznym okresem wypowiedzenia</option>
+            <option value="none">Nie (umowa na stałe do końca okresu)</option>
+          </select>
+        </Field>
+
         {occasional && (
           <>
+            <div className="text-xs text-ink/80 bg-amber-50 border border-amber-300 rounded px-4 py-3 leading-relaxed" data-testid="occasional-checklist">
+              <b>Najem okazjonalny działa tylko, gdy dopełnisz wszystkich formalności. Sama umowa z aplikacji nie wystarczy:</b>
+              <ol className="list-decimal pl-5 mt-2 space-y-1">
+                <li>Możesz go zawrzeć tylko jako <b>właściciel będący osobą fizyczną</b>, który nie prowadzi działalności polegającej na wynajmowaniu lokali.</li>
+                <li>Umowa musi być na <b>czas określony, maksymalnie 10 lat</b>, w formie pisemnej.</li>
+                <li>Najemca składa <b>oświadczenie notarialne</b> o poddaniu się egzekucji (akt notarialny).</li>
+                <li>Najemca wskazuje <b>lokal zastępczy</b> i dostarcza <b>zgodę jego właściciela</b> z podpisem poświadczonym notarialnie.</li>
+                <li>Musisz <b>zgłosić umowę do urzędu skarbowego w ciągu 14 dni od rozpoczęcia najmu</b>. Bez zgłoszenia tracisz korzyści najmu okazjonalnego.</li>
+                <li>Kaucja przy najmie okazjonalnym jest ograniczona (według źródeł do 6-krotności czynszu). Zweryfikuj to z prawnikiem lub notariuszem.</li>
+              </ol>
+            </div>
             <h4 className="font-display uppercase text-base pt-2 text-accent">Najem Okazjonalny — lokal zastępczy</h4>
             <Field label="Adres lokalu zastępczego wskazanego przez najemcę"><TextInput testid="lease-alt-address" value={f.alt_address} onChange={set("alt_address")} /></Field>
             <Field label="Imię i nazwisko właściciela lokalu zastępczego"><TextInput testid="lease-alt-owner" value={f.alt_owner} onChange={set("alt_owner")} /></Field>

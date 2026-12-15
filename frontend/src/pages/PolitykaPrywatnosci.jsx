@@ -35,7 +35,7 @@ export default function PolitykaPrywatnosci() {
               Okres: do usunięcia konta.
             </li>
             <li>
-              <strong>Profil wynajmującego</strong> (imię i nazwisko lub nazwa, miejscowość, adres korespondencyjny oraz opcjonalnie identyfikator, np. numer PESEL),
+              <strong>Profil wynajmującego</strong> (imię i nazwisko lub nazwa, miejscowość, adres korespondencyjny, opcjonalnie numer rachunku do wpłat czynszu oraz opcjonalnie identyfikator, np. numer PESEL),
               które użytkownik sam wpisuje, aby były podstawiane do dokumentów. Cel: wygoda korzystania z usługi. Podstawa:
               wykonanie umowy. Okres: do usunięcia konta. Identyfikator jest dobrowolny i można go nie zapisywać.
             </li>

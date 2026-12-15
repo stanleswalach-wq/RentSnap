@@ -54,6 +54,7 @@ export default function LettersPage() {
       ...prev,
       landlord_name: prev.landlord_name || profile.name || "",
       landlord_address: prev.landlord_address || profile.address || "",
+      bank_account: prev.bank_account || profile.bank_account || "",
       city: prev.city || profile.city || "",
       date: prev.date || todayPl(),
     }));

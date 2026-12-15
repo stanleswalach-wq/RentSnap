@@ -473,6 +473,7 @@ class ProfileIn(BaseModel):
     id_number: Optional[str] = ""
     city: Optional[str] = ""
     address: Optional[str] = ""
+    bank_account: Optional[str] = ""
 
 @api_router.get("/profile")
 async def get_profile(user: dict = Depends(get_current_user)):
@@ -482,6 +483,7 @@ async def get_profile(user: dict = Depends(get_current_user)):
         "id_number": doc.get("id_number", ""),
         "city": doc.get("city", ""),
         "address": doc.get("address", ""),
+        "bank_account": doc.get("bank_account", ""),
     }
 
 @api_router.put("/profile")
@@ -491,6 +493,7 @@ async def save_profile(data: ProfileIn, user: dict = Depends(get_current_user)):
         "id_number": (data.id_number or "").strip()[:100],
         "city": (data.city or "").strip()[:100],
         "address": (data.address or "").strip()[:200],
+        "bank_account": (data.bank_account or "").strip()[:60],
     }
     await db.profiles.update_one({"user_id": user["id"]}, {"$set": fields}, upsert=True)
     return fields
@@ -525,6 +528,11 @@ class LeaseIn(BaseModel):
     alt_address: str = ""
     alt_owner: str = ""
     smoking_penalty: str = "1000"
+    bank_account: str = ""
+    media_mode: str = "direct"
+    media_advance: str = ""
+    admin_mode: str = "landlord"
+    notice_months: str = "1"
     clauses: dict = Field(default_factory=dict)
     custom_texts: Optional[dict] = Field(default_factory=dict)
     landlord_signature: Optional[str] = None
