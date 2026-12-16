@@ -122,6 +122,10 @@ export default function UtilitiesPage() {
             </button>
           </div>
 
+          <p className="text-xs text-ink/60 mb-4 leading-relaxed" data-testid="signature-note">
+            Podpis narysowany na ekranie służy jako dowód potwierdzenia rozliczenia, ale nie jest kwalifikowanym podpisem elektronicznym.
+            Dla pewności możesz wydrukować dokument i podpisać go odręcznie.
+          </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
               <label className="block text-xs font-semibold text-ink/70 mb-2">Podpis Wynajmującego</label>

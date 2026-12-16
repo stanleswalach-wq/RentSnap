@@ -209,6 +209,10 @@ export default function ProtocolPage() {
               </div>
             )}
             <h4 className="font-display uppercase text-base pt-2">Podpisy stron</h4>
+            <p className="text-xs text-ink/60 bg-cream/60 border border-ink/10 rounded px-4 py-3 leading-relaxed" data-testid="signature-note">
+          Podpis narysowany na ekranie służy jako <b>dowód potwierdzenia</b> przez strony, ale nie jest kwalifikowanym podpisem elektronicznym.
+          Dla pewności możesz wydrukować dokument i podpisać go odręcznie.
+        </p>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <SignatureField label="Podpis przekazującego" testid="proto-landlord-signature" onChange={setLandlordSig} />
               <SignatureField label="Podpis przejmującego" testid="proto-tenant-signature" onChange={setTenantSig} />

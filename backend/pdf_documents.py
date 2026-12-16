@@ -474,7 +474,7 @@ def generate_annex_pdf(data: dict) -> bytes:
     doc.paragraph("2. Aneks wchodzi w życie z dniem podpisania przez obie Strony.")
     doc.paragraph("3. Aneks sporządzono w dwóch jednobrzmiących egzemplarzach, po jednym dla każdej ze Stron.")
     doc.spacer(4)
-    doc.signature_block("Wynajmujący", "Najemca")
+    doc.signature_block("Wynajmujący", "Najemca", data.get("landlord_signature"), data.get("tenant_signature"))
     return doc.save()
 
 
@@ -524,7 +524,7 @@ def generate_payment_demand_pdf(data: dict) -> bytes:
             "sądowego, co spowoduje dodatkowe koszty po stronie Najemcy."
         )
     doc.spacer(4)
-    doc.signature_block("Podpis Wynajmującego", "Potwierdzenie odbioru (data i podpis)")
+    doc.signature_block("Podpis Wynajmującego", "Potwierdzenie odbioru (data i podpis)", data.get("landlord_signature"))
     return doc.save()
 
 
@@ -582,7 +582,8 @@ def generate_termination_pdf(data: dict) -> bytes:
     if _is_set(data, "extra"):
         doc.paragraph(str(data["extra"]).strip())
     doc.spacer(4)
-    doc.signature_block("Podpis", "Potwierdzenie odbioru (data i podpis)")
+    sender_sig = data.get("landlord_signature") if by_landlord else data.get("tenant_signature")
+    doc.signature_block("Podpis", "Potwierdzenie odbioru (data i podpis)", sender_sig)
     return doc.save()
 
 
@@ -620,7 +621,7 @@ def generate_rent_increase_pdf(data: dict) -> bytes:
         size=9,
     )
     doc.spacer(4)
-    doc.signature_block("Podpis Wynajmującego", "Potwierdzenie odbioru (data i podpis)")
+    doc.signature_block("Podpis Wynajmującego", "Potwierdzenie odbioru (data i podpis)", data.get("landlord_signature"))
     return doc.save()
 
 

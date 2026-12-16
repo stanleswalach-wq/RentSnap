@@ -69,6 +69,10 @@ export default function DepositPage() {
             </select>
           </Field>
         </div>
+        <p className="text-xs text-ink/60 bg-cream/60 border border-ink/10 rounded px-4 py-3 leading-relaxed" data-testid="signature-note">
+          Podpis narysowany na ekranie służy jako <b>dowód potwierdzenia</b> przez strony, ale nie jest kwalifikowanym podpisem elektronicznym.
+          Dla pewności możesz wydrukować dokument i podpisać go odręcznie.
+        </p>
         <SignatureField label="Podpis przyjmującego kaucję" testid="deposit-signature" onChange={setSig} />
       </div>
 

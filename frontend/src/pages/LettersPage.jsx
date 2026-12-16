@@ -3,6 +3,7 @@ import { Mail } from "lucide-react";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { downloadPdf } from "@/lib/pdf";
 import PropertyPicker from "@/components/PropertyPicker";
+import SignatureField from "@/components/SignatureField";
 import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
 
 const KINDS = [
@@ -56,8 +57,16 @@ export default function LettersPage() {
   const [kind, setKind] = useState("wezwanie");
   const [f, setF] = useState(INITIAL);
   const [busy, setBusy] = useState(false);
+  const [landlordSig, setLandlordSig] = useState(null);
+  const [tenantSig, setTenantSig] = useState(null);
   const { profile, properties } = useSavedData();
   const set = (k) => (e) => setF((prev) => ({ ...prev, [k]: e.target.value }));
+
+  // Pola podpisu są osobne dla każdego pisma, więc przy zmianie rodzaju pisma czyścimy zapamiętane podpisy
+  useEffect(() => {
+    setLandlordSig(null);
+    setTenantSig(null);
+  }, [kind, f.from_party]);
   const setBool = (k) => (e) => setF((prev) => ({ ...prev, [k]: e.target.checked }));
 
   useEffect(() => {
@@ -85,7 +94,11 @@ export default function LettersPage() {
     setBusy(true);
     try {
       const k = KINDS.find((x) => x.id === kind);
-      await downloadPdf("/documents/letter", { ...f, kind }, k.file);
+      await downloadPdf(
+        "/documents/letter",
+        { ...f, kind, landlord_signature: landlordSig, tenant_signature: tenantSig },
+        k.file,
+      );
     } finally {
       setBusy(false);
     }
@@ -288,6 +301,27 @@ export default function LettersPage() {
               <textarea data-testid="term-extra" rows={2} value={f.extra} onChange={set("extra")} className={AREA_CLASS} />
             </Field>
           </>
+        )}
+      </div>
+
+      <h4 className="font-display uppercase text-base pt-8 pb-3">Podpis</h4>
+      <div className="text-xs text-ink/85 bg-amber-50 border border-amber-300 rounded px-4 py-3 leading-relaxed mb-4" data-testid="letter-signature-warning">
+        <b>Uwaga:</b> podpis narysowany na ekranie <b>nie jest kwalifikowanym podpisem elektronicznym</b> i nie zastępuje formy pisemnej.
+        <b> Wydrukuj pismo, podpisz je odręcznie i wyślij listem poleconym za potwierdzeniem odbioru.</b>{" "}
+        {kind === "wypowiedzenie" || kind === "podwyzka"
+          ? "Wypowiedzenie przez wynajmującego i wypowiedzenie wysokości czynszu bez formy pisemnej są nieważne."
+          : kind === "aneks"
+            ? "Aneks zmienia umowę, więc powinien być podpisany odręcznie przez obie strony (przy najmie okazjonalnym i umowach na dłużej niż rok forma pisemna jest ważna)."
+            : "Wezwanie na piśmie z potwierdzeniem odbioru jest dowodem w razie sporu. Podpis na ekranie jest tylko opcjonalny."}
+      </div>
+      <div className={`grid grid-cols-1 ${kind === "aneks" ? "md:grid-cols-2" : "md:max-w-md"} gap-4`}>
+        {kind === "wypowiedzenie" && f.from_party === "tenant" ? (
+          <SignatureField key={`t-${kind}-${f.from_party}`} label="Podpis najemcy (nadawcy)" testid="letter-tenant-signature" onChange={setTenantSig} />
+        ) : (
+          <SignatureField key={`l-${kind}-${f.from_party}`} label={kind === "aneks" ? "Podpis wynajmującego" : "Podpis wynajmującego (nadawcy)"} testid="letter-landlord-signature" onChange={setLandlordSig} />
+        )}
+        {kind === "aneks" && (
+          <SignatureField key={`t2-${kind}`} label="Podpis najemcy" testid="letter-tenant-signature" onChange={setTenantSig} />
         )}
       </div>
 

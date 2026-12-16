@@ -632,13 +632,21 @@ class LetterIn(BaseModel):
     # podwyżka czynszu
     old_rent: str = ""
     raise_reason: str = ""
+    # podpisy narysowane na ekranie (opcjonalne, data URL)
+    landlord_signature: Optional[str] = None
+    tenant_signature: Optional[str] = None
 
 @api_router.post("/documents/letter")
 async def letter_pdf(data: LetterIn, user: dict = Depends(get_verified_user)):
     if data.kind not in LETTER_KINDS:
         raise HTTPException(status_code=422, detail="Nieznany rodzaj pisma")
     generator, filename = LETTER_KINDS[data.kind]
-    payload = {k: (v[:2000] if isinstance(v, str) else v) for k, v in data.model_dump().items()}
+    payload = {}
+    for k, v in data.model_dump().items():
+        if isinstance(v, str):
+            limit = 600_000 if k.endswith("_signature") else 2000
+            v = v[:limit]
+        payload[k] = v
     pdf = generator(payload)
     return pdf_response(pdf, filename)
 
