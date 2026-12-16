@@ -28,6 +28,7 @@ import secrets
 from html import escape as html_escape
 
 from pdf_documents import (
+    generate_account_export_pdf,
     generate_annex_pdf,
     generate_deposit_pdf,
     generate_lease_pdf,
@@ -504,16 +505,24 @@ async def save_profile(data: ProfileIn, user: dict = Depends(get_current_user)):
 class DeleteAccountIn(BaseModel):
     password: str
 
-@api_router.get("/account/export")
-async def export_account(user: dict = Depends(get_current_user)):
+async def _build_account_export(user: dict) -> dict:
     profile = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0, "user_id": 0}) or {}
     props = await db.properties.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0}).sort("created_at", -1).to_list(1000)
-    payload = {
+    return {
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "account": {k: user.get(k) for k in ("id", "name", "email", "created_at", "plan", "email_verified")},
         "profile": profile,
         "properties": props,
     }
+
+@api_router.get("/account/export-pdf")
+async def export_account_pdf(user: dict = Depends(get_current_user)):
+    payload = await _build_account_export(user)
+    return pdf_response(generate_account_export_pdf(payload), "lokum-moje-dane.pdf")
+
+@api_router.get("/account/export")
+async def export_account(user: dict = Depends(get_current_user)):
+    payload = await _build_account_export(user)
     return JSONResponse(
         content=payload,
         headers={"Content-Disposition": 'attachment; filename="lokum-moje-dane.json"'},

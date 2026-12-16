@@ -12,6 +12,7 @@ export default function AccountPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -32,6 +33,25 @@ export default function AccountPage() {
       toast.error("Nie udało się pobrać danych. Spróbuj ponownie.");
     } finally {
       setExporting(false);
+    }
+  };
+
+  const exportPdf = async () => {
+    setExportingPdf(true);
+    try {
+      const res = await axios.get(`${API}/account/export-pdf`, { withCredentials: true, responseType: "blob" });
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "lokum-moje-dane.pdf";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error("Nie udało się pobrać pliku PDF. Spróbuj ponownie.");
+    } finally {
+      setExportingPdf(false);
     }
   };
 
@@ -61,9 +81,20 @@ export default function AccountPage() {
       <div className="bg-white border border-ink/10 rounded p-6 mb-8">
         <h3 className="font-display uppercase text-base mb-1">Pobierz moje dane</h3>
         <p className="text-xs text-ink/60 mb-4">
-          Plik JSON z danymi konta, Twoim profilem wynajmującego i zapisanymi lokalami (w tym danymi najemców, które wpisałeś w kartach lokali).
+          Dane konta, Twój profil wynajmującego i zapisane lokale (w tym dane najemców, które wpisałeś w kartach lokali).
+          PDF jest czytelny dla człowieka. Plik JSON (format maszynowy) służy do przeniesienia danych do innego programu.
           Wygenerowane dokumenty PDF pobierasz na bieżąco przy ich tworzeniu. Aplikacja nie przechowuje ich kopii.
         </p>
+        <div className="flex flex-wrap gap-3">
+        <button
+          type="button"
+          onClick={exportPdf}
+          disabled={exportingPdf}
+          data-testid="account-export-pdf-button"
+          className="inline-flex items-center gap-2 bg-accent text-white text-xs uppercase tracking-wider font-bold px-6 py-3 rounded hover:bg-accent-dark transition-colors disabled:opacity-50"
+        >
+          <Download size={15} /> {exportingPdf ? "Pobieranie..." : "Pobierz moje dane (PDF)"}
+        </button>
         <button
           type="button"
           onClick={exportData}
@@ -73,6 +104,7 @@ export default function AccountPage() {
         >
           <Download size={15} /> {exporting ? "Pobieranie..." : "Pobierz moje dane (JSON)"}
         </button>
+        </div>
       </div>
 
       <form onSubmit={deleteAccount} className="bg-white border border-red-300 rounded p-6" data-testid="account-delete-form">

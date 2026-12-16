@@ -622,3 +622,62 @@ def generate_rent_increase_pdf(data: dict) -> bytes:
     doc.spacer(4)
     doc.signature_block("Podpis Wynajmującego", "Potwierdzenie odbioru (data i podpis)")
     return doc.save()
+
+
+_PROPERTY_LABELS = [
+    ("address", "Adres"), ("city", "Miejscowość"), ("area", "Metraż (m²)"), ("rooms", "Liczba pokoi"),
+    ("kw", "Księga wieczysta"), ("tenant", "Najemca"), ("rent", "Czynsz (PLN)"), ("deposit", "Kaucja (PLN)"),
+    ("elec_num", "Licznik energii"), ("water_cold_num", "Licznik wody zimnej"), ("water_hot_num", "Licznik wody ciepłej"),
+    ("gas_num", "Licznik gazu"), ("furniture", "Meble i wyposażenie"), ("appliances", "Sprzęt AGD/RTV"),
+    ("keys_count", "Komplety kluczy"), ("remotes_count", "Piloty"), ("walls", "Ściany i sufity"), ("floors", "Podłogi"),
+    ("doors_windows", "Okna i drzwi"), ("installations", "Instalacje"),
+]
+
+
+def _pl_datetime(value):
+    try:
+        return datetime.fromisoformat(str(value)).astimezone().strftime("%d.%m.%Y %H:%M")
+    except (TypeError, ValueError):
+        return str(value) if value else "-"
+
+
+def generate_account_export_pdf(data: dict) -> bytes:
+    doc = PDFDoc("MOJE DANE")
+    doc.heading("MOJE DANE W SERWISIE LOKUM.PDF")
+    doc.paragraph(f"Data pobrania: {_pl_datetime(data.get('exported_at'))}", size=9)
+    doc.spacer(2)
+
+    acc = data.get("account") or {}
+    doc.section("1. DANE KONTA")
+    doc.paragraph(f"Imię i nazwisko: {_v(acc, 'name')}")
+    doc.paragraph(f"Adres e-mail: {_v(acc, 'email')}")
+    doc.paragraph(f"Konto założone: {_pl_datetime(acc.get('created_at'))}")
+    doc.paragraph(f"Plan: {_v(acc, 'plan')}")
+
+    prof = data.get("profile") or {}
+    doc.section("2. PROFIL WYNAJMUJĄCEGO")
+    doc.paragraph(f"Imię i nazwisko / firma: {_v(prof, 'name')}")
+    doc.paragraph(f"Identyfikator: {_v(prof, 'id_number')}")
+    doc.paragraph(f"Miejscowość: {_v(prof, 'city')}")
+    doc.paragraph(f"Adres korespondencyjny: {_v(prof, 'address')}")
+    doc.paragraph(f"Numer rachunku do wpłat: {_v(prof, 'bank_account')}")
+
+    props = data.get("properties") or []
+    doc.section(f"3. ZAPISANE LOKALE ({len(props)})")
+    if not props:
+        doc.paragraph("Brak zapisanych lokali.")
+    for n, p in enumerate(props, 1):
+        doc.paragraph(f"Lokal {n}", bold=True)
+        for key, label in _PROPERTY_LABELS:
+            val = str(p.get(key) or "").strip()
+            if val and not (key == "tenant" and val == "Brak najemcy") and not (key == "rent" and val == "0"):
+                doc.paragraph(f"{label}: {val}", size=9, indent=4)
+        doc.spacer(2)
+
+    doc.spacer(2)
+    doc.paragraph(
+        "Wygenerowane dokumenty (umowy, protokoły, pisma) nie są przechowywane w serwisie. Pobierasz je na bieżąco "
+        "przy tworzeniu. Ten dokument zawiera dane, które zapisałeś w profilu i w kartach lokali.",
+        size=8,
+    )
+    return doc.save()
