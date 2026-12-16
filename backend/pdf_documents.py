@@ -682,3 +682,137 @@ def generate_account_export_pdf(data: dict) -> bytes:
         size=8,
     )
     return doc.save()
+
+
+# ---------------------------------------------------------------------------
+# Rozliczenie kaucji (art. 6 ustawy o ochronie praw lokatorów): waloryzacja + potrącenia + termin zwrotu
+# ---------------------------------------------------------------------------
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import calendar
+
+
+def _dec(value) -> Decimal:
+    try:
+        d = Decimal(str(value).replace(" ", "").replace(" ", "").replace(",", "."))
+        return d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if d.is_finite() and d >= 0 else Decimal(0)
+    except (InvalidOperation, ValueError, TypeError):
+        return Decimal(0)
+
+
+def _money(d: Decimal) -> str:
+    q = d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    sign = "-" if q < 0 else ""
+    whole, frac = f"{abs(q):.2f}".split(".")
+    whole = f"{int(whole):,}".replace(",", " ")
+    return f"{sign}{whole},{frac} PLN"
+
+
+def _add_month(date_str: str) -> str:
+    """DD.MM.RRRR + 1 miesiąc (dzień przycięty do długości miesiąca). Pusty wynik, gdy data niepoprawna."""
+    try:
+        day, month, year = (int(x) for x in str(date_str).strip().split("."))
+        month += 1
+        if month > 12:
+            month, year = 1, year + 1
+        day = min(day, calendar.monthrange(year, month)[1])
+        return f"{day:02d}.{month:02d}.{year}"
+    except (ValueError, TypeError):
+        return ""
+
+
+def compute_deposit_settlement(data: dict) -> dict:
+    paid = _dec(data.get("deposit_paid"))
+    rent_start = _dec(data.get("rent_start"))
+    rent_now = _dec(data.get("rent_now"))
+    valorize = data.get("valorize", True)
+    base = paid
+    multiple = None
+    if valorize and rent_start > 0 and rent_now > 0:
+        multiple = paid / rent_start
+        base = max(paid, (rent_now * multiple))
+    base = base.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    deductions = []
+    for item in (data.get("deductions") or [])[:30]:
+        if not isinstance(item, dict):
+            continue
+        amount = _dec(item.get("amount")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        label = str(item.get("label") or "").strip()[:300]
+        if amount > 0 or label:
+            deductions.append({"label": label or "Potrącenie", "amount": amount})
+    total = sum((d["amount"] for d in deductions), Decimal(0))
+    result = base - total
+    return {
+        "paid": paid.quantize(Decimal("0.01")),
+        "multiple": multiple,
+        "base": base,
+        "deductions": deductions,
+        "total": total,
+        "result": result,
+        "refund": result if result > 0 else Decimal(0),
+        "shortfall": -result if result < 0 else Decimal(0),
+        "deadline": _add_month(data.get("vacated_date", "")),
+    }
+
+
+def generate_deposit_settlement_pdf(data: dict) -> bytes:
+    calc = compute_deposit_settlement(data)
+    title = "ROZLICZENIE KAUCJI ZABEZPIECZAJĄCEJ"
+    doc = PDFDoc(title)
+    doc.heading(title)
+    doc.paragraph(f"{_v(data, 'city')}, dnia {_v(data, 'date')}")
+    doc.spacer(2)
+
+    doc.section("1. STRONY I LOKAL")
+    doc.paragraph(f"Wynajmujący: {_v(data, 'landlord_name')}")
+    doc.paragraph(f"Najemca: {_v(data, 'tenant_name')}")
+    doc.paragraph(f"Lokal: {_v(data, 'address')}")
+    doc.paragraph(f"Umowa najmu z dnia: {_v(data, 'lease_date')}")
+    doc.paragraph(f"Data opróżnienia i wydania lokalu: {_v(data, 'vacated_date')}")
+    if _is_set(data, "protocol_date"):
+        doc.paragraph(f"Protokół zdawczo-odbiorczy z dnia: {_v(data, 'protocol_date')}")
+
+    doc.section("2. KAUCJA")
+    doc.paragraph(f"Kaucja wpłacona przez Najemcę: {_money(calc['paid'])}")
+    if calc["multiple"] is not None:
+        doc.paragraph(
+            f"Waloryzacja (art. 6 ust. 3 ustawy o ochronie praw lokatorów): czynsz przy zawarciu umowy "
+            f"{_money(_dec(data.get('rent_start')))}, czynsz w dniu zwrotu {_money(_dec(data.get('rent_now')))}, "
+            f"krotność czynszu przyjęta przy pobieraniu kaucji: {str(calc['multiple'].quantize(Decimal('0.01'))).replace('.', ',')}."
+        )
+        doc.paragraph(f"Kaucja po waloryzacji (nie mniej niż wpłacona): <b>{_money(calc['base'])}</b>")
+    else:
+        doc.paragraph(f"Kaucja do rozliczenia: <b>{_money(calc['base'])}</b> (bez waloryzacji)")
+
+    doc.section("3. POTRĄCENIA Z KAUCJI")
+    if not calc["deductions"]:
+        doc.paragraph("Brak potrąceń.")
+    for n, d in enumerate(calc["deductions"], 1):
+        doc.paragraph(f"{n}. {d['label']} - {_money(d['amount'])}", indent=2)
+    doc.paragraph(f"Suma potrąceń: <b>{_money(calc['total'])}</b>")
+
+    doc.section("4. WYNIK ROZLICZENIA")
+    if calc["shortfall"] > 0:
+        doc.paragraph(
+            f"Potrącenia przekraczają wysokość kaucji. Najemca jest zobowiązany do dopłaty: <b>{_money(calc['shortfall'])}</b>."
+        )
+    else:
+        doc.paragraph(f"Kwota kaucji do zwrotu Najemcy: <b>{_money(calc['refund'])}</b>")
+        if calc["deadline"]:
+            doc.paragraph(f"Termin zwrotu (miesiąc od opróżnienia lokalu): do dnia {calc['deadline']}.")
+        else:
+            doc.paragraph("Termin zwrotu: w ciągu miesiąca od dnia opróżnienia lokalu.")
+        if _is_set(data, "refund_account"):
+            doc.paragraph(f"Zwrot nastąpi na rachunek: {_v(data, 'refund_account')}")
+    if _is_set(data, "notes"):
+        doc.paragraph(f"Uwagi: {_v(data, 'notes')}")
+    doc.paragraph(
+        "Podstawą potrąceń są protokół zdawczo-odbiorczy oraz dokumenty potwierdzające poniesione koszty "
+        "(faktury, rachunki, rozliczenia mediów), które Wynajmujący udostępnia Najemcy na żądanie.",
+        size=8,
+    )
+    doc.spacer(4)
+    doc.signature_block(
+        "Podpis Wynajmującego", "Najemca (zapoznałem się z rozliczeniem)",
+        data.get("landlord_signature"), data.get("tenant_signature"),
+    )
+    return doc.save()

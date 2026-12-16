@@ -31,6 +31,7 @@ from pdf_documents import (
     generate_account_export_pdf,
     generate_annex_pdf,
     generate_deposit_pdf,
+    generate_deposit_settlement_pdf,
     generate_lease_pdf,
     generate_payment_demand_pdf,
     generate_protocol_pdf,
@@ -590,6 +591,39 @@ class LeaseIn(BaseModel):
 async def lease_pdf(data: LeaseIn, user: dict = Depends(get_verified_user)):
     pdf = generate_lease_pdf(data.model_dump())
     return pdf_response(pdf, "umowa-najmu.pdf")
+
+class DeductionIn(BaseModel):
+    label: str = ""
+    amount: str = ""
+
+class DepositSettlementIn(BaseModel):
+    city: str = ""
+    date: str = ""
+    address: str = ""
+    lease_date: str = ""
+    landlord_name: str = ""
+    tenant_name: str = ""
+    deposit_paid: str = ""
+    rent_start: str = ""
+    rent_now: str = ""
+    valorize: bool = True
+    vacated_date: str = ""
+    protocol_date: str = ""
+    refund_account: str = ""
+    notes: str = ""
+    deductions: List[DeductionIn] = Field(default_factory=list)
+    landlord_signature: Optional[str] = None
+    tenant_signature: Optional[str] = None
+
+@api_router.post("/documents/deposit-settlement")
+async def deposit_settlement_pdf(data: DepositSettlementIn, user: dict = Depends(get_verified_user)):
+    payload = {}
+    for k, v in data.model_dump().items():
+        if isinstance(v, str):
+            v = v[:600_000 if k.endswith("_signature") else 2000]
+        payload[k] = v
+    payload["deductions"] = payload["deductions"][:30]
+    return pdf_response(generate_deposit_settlement_pdf(payload), "rozliczenie-kaucji.pdf")
 
 LETTER_KINDS = {
     "aneks": (generate_annex_pdf, "aneks-do-umowy.pdf"),
