@@ -47,6 +47,37 @@ function endOfNextMonth(dateStr) {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 
+// Instrukcja "jak podpisać i wysłać" dla każdego rodzaju pisma
+const HOW_TO = {
+  aneks: [
+    "Wydrukuj aneks w dwóch egzemplarzach.",
+    "Wynajmujący i najemca podpisują oba egzemplarze odręcznie, w tym samym czasie, w polach „Wynajmujący” i „Najemca”.",
+    "Każda ze stron zabiera po jednym podpisanym egzemplarzu.",
+    "Aneks zaczyna obowiązywać z dniem podpisania przez obie strony. Nie ma tu pola potwierdzenia odbioru.",
+  ],
+  jednostronne: [
+    "Wydrukuj pismo w dwóch egzemplarzach i podpisz oba odręcznie w polu po lewej (nadawca).",
+    "Osobiście: adresat wpisuje datę i podpis w polu „Potwierdzenie odbioru” na obu egzemplarzach. Jeden zabiera, drugi zostaje u Ciebie jako dowód.",
+    "Pocztą: wyślij list polecony za potwierdzeniem odbioru. Pole odbioru zostaje puste, a dowodem jest potwierdzenie z poczty. Zachowaj kopię pisma i dowód nadania.",
+    "Terminy (np. 7 dni, 3 miesiące, miesiąc) liczą się od dnia doręczenia, a nie od daty na piśmie.",
+    "Jeśli adresat odmawia odbioru lub podpisu, wyślij pismo pocztą. Przy wypowiedzeniu warto skonsultować doręczenie z prawnikiem.",
+  ],
+};
+
+function HowTo({ kind }) {
+  const steps = kind === "aneks" ? HOW_TO.aneks : HOW_TO.jednostronne;
+  return (
+    <details key={kind} open className="mb-4 border border-ink/10 rounded bg-white" data-testid="letter-howto">
+      <summary className="cursor-pointer select-none px-4 py-3 text-xs uppercase tracking-wider font-bold text-ink/70 hover:text-ink">
+        Jak to podpisać i wysłać
+      </summary>
+      <ol className="list-decimal pl-9 pr-4 pb-4 space-y-1.5 text-xs text-ink/80 leading-relaxed">
+        {steps.map((t) => <li key={t}>{t}</li>)}
+      </ol>
+    </details>
+  );
+}
+
 function Note({ children }) {
   return (
     <div className="text-xs text-ink/70 bg-cream/60 border border-ink/10 rounded px-4 py-3 leading-relaxed">{children}</div>
@@ -314,6 +345,7 @@ export default function LettersPage() {
             ? "Aneks zmienia umowę, więc powinien być podpisany odręcznie przez obie strony (przy najmie okazjonalnym i umowach na dłużej niż rok forma pisemna jest ważna)."
             : "Wezwanie na piśmie z potwierdzeniem odbioru jest dowodem w razie sporu. Podpis na ekranie jest tylko opcjonalny."}
       </div>
+      <HowTo kind={kind} />
       <div className={`grid grid-cols-1 ${kind === "aneks" ? "md:grid-cols-2" : "md:max-w-md"} gap-4`}>
         {kind === "wypowiedzenie" && f.from_party === "tenant" ? (
           <SignatureField key={`t-${kind}-${f.from_party}`} label="Podpis najemcy (nadawcy)" testid="letter-tenant-signature" onChange={setTenantSig} />
