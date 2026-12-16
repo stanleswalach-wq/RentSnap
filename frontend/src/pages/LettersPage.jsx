@@ -117,6 +117,7 @@ export default function LettersPage() {
       ...prev,
       address: p.address || prev.address,
       tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
+      tenant_address: p.tenant_address || prev.tenant_address,
     }));
   };
 

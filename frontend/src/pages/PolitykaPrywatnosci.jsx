@@ -40,7 +40,9 @@ export default function PolitykaPrywatnosci() {
               wykonanie umowy. Okres: do usunięcia konta. Identyfikator jest dobrowolny i można go nie zapisywać.
             </li>
             <li>
-              <strong>Lista lokali</strong> (adres, miejscowość, metraż, imię i nazwisko najemcy, wysokość czynszu i kaucji), które użytkownik sam wpisuje.
+              <strong>Lista lokali</strong> (adres, miejscowość, metraż, księga wieczysta, numery liczników, wyposażenie i stan lokalu, imię i nazwisko najemcy,
+              opcjonalnie jego telefon, adres e-mail, adres korespondencyjny i numer rachunku do zwrotu kaucji, wysokość czynszu i kaucji oraz zapamiętane
+              warunki umowy), które użytkownik sam wpisuje. Nie zapisujemy numerów PESEL ani dokumentów tożsamości najemców.
               Cel: świadczenie usługi. Podstawa: wykonanie umowy. Okres: do usunięcia konta.
               W zakresie danych osób trzecich (np. najemców) zob. punkt 5.
             </li>

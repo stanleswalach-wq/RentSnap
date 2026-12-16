@@ -22,6 +22,7 @@ const EMPTY_FORM = {
   elec_num: "", water_cold_num: "", water_hot_num: "", gas_num: "",
   furniture: "", appliances: "", keys_count: "", remotes_count: "",
   walls: "", floors: "", doors_windows: "", installations: "",
+  tenant_phone: "", tenant_email: "", tenant_address: "", tenant_account: "",
 };
 
 const AREA_CLASS = "w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent transition-colors";
@@ -171,6 +172,22 @@ export default function PropertiesPage() {
           <Field label="Kaucja (PLN)" testid="prop-deposit"><TextInput testid="prop-deposit-input" placeholder="2500" value={form.deposit} onChange={setF("deposit")} /></Field>
         </div>
 
+        <details key={`n-${editingId || "new"}`} className={SECTION_CLASS} open={!!editingId} data-testid="prop-section-tenant">
+          <summary className={SUMMARY_CLASS}>Karta najemcy: kontakt i adres</summary>
+          <div className="px-4 pb-4 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Field label="Telefon"><TextInput testid="prop-tenant-phone" value={form.tenant_phone} onChange={setF("tenant_phone")} placeholder="600 100 200" /></Field>
+              <Field label="E-mail"><TextInput testid="prop-tenant-email" value={form.tenant_email} onChange={setF("tenant_email")} placeholder="najemca@example.com" /></Field>
+              <Field label="Adres korespondencyjny najemcy"><TextInput testid="prop-tenant-address" value={form.tenant_address} onChange={setF("tenant_address")} placeholder="gdy inny niż adres lokalu" /></Field>
+              <Field label="Rachunek najemcy do zwrotu kaucji"><TextInput testid="prop-tenant-account" value={form.tenant_account} onChange={setF("tenant_account")} /></Field>
+            </div>
+            <p className="text-xs text-ink/55 leading-relaxed">
+              Dane są opcjonalne i służą do uzupełniania pism i rozliczenia kaucji. Nie zapisujemy numeru PESEL ani dokumentu tożsamości najemcy,
+              te dane wpisujesz tylko przy generowaniu dokumentu. Wpisując dane najemcy, odpowiadasz za to, że masz do tego podstawę.
+            </p>
+          </div>
+        </details>
+
         <details key={`m-${editingId || "new"}`} className={SECTION_CLASS} open={!!editingId} data-testid="prop-section-meters">
           <summary className={SUMMARY_CLASS}>Numery liczników</summary>
           <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -239,6 +256,14 @@ export default function PropertiesPage() {
                   {p.deposit ? ` · Kaucja: ${p.deposit} PLN` : ""}
                   {p.area ? ` · ${p.area} m²` : ""}
                 </div>
+                {(p.tenant_phone || p.tenant_email) && (
+                  <div className="text-xs text-ink/50 mt-0.5">
+                    {[p.tenant_phone, p.tenant_email].filter(Boolean).join(" · ")}
+                  </div>
+                )}
+                {p.lease_terms && (
+                  <div className="text-xs text-accent mt-0.5" data-testid="property-has-terms">Zapisane warunki umowy (do skopiowania)</div>
+                )}
               </div>
               <button type="button" onClick={() => startEdit(p)} data-testid={`property-edit-${p.id}`} className="text-ink/40 hover:text-accent transition-colors p-2" aria-label="Edytuj lokal">
                 <Pencil size={17} />

@@ -4,6 +4,9 @@ import { Field, TextInput, SectionTitle, PresetChips } from "@/components/FormBi
 import SignatureField from "@/components/SignatureField";
 import { downloadPdf } from "@/lib/pdf";
 import PropertyPicker from "@/components/PropertyPicker";
+import axios from "axios";
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
 
 const ID_PRESETS = [
@@ -61,6 +64,9 @@ export default function LeasePage() {
   const [landlordSig, setLandlordSig] = useState(null);
   const [tenantSig, setTenantSig] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [propertyId, setPropertyId] = useState(null);
+  const [termsLoaded, setTermsLoaded] = useState(false);
+  const [rememberTerms, setRememberTerms] = useState(true);
   const { profile, properties } = useSavedData();
 
   // Dane wynajmującego i dzisiejsza data uzupełniają się same (tylko puste pola)
@@ -78,6 +84,9 @@ export default function LeasePage() {
 
   // Wybór zapisanego lokalu uzupełnia adres, miejscowość, metraż, najemcę, czynsz i kaucję
   const pickProperty = (p) => {
+    const t = p.lease_terms || null;
+    setPropertyId(p.id);
+    setTermsLoaded(!!t);
     setF((prev) => ({
       ...prev,
       address: p.address || prev.address,
@@ -87,9 +96,29 @@ export default function LeasePage() {
       furniture: p.furniture || prev.furniture,
       appliances: p.appliances || prev.appliances,
       tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
-      rent_amount: hasValue(p.rent) ? p.rent : prev.rent_amount,
-      deposit_amount: p.deposit || prev.deposit_amount,
+      rent_amount: hasValue(p.rent) ? p.rent : (t?.rent_amount || prev.rent_amount),
+      deposit_amount: p.deposit || t?.deposit_amount || prev.deposit_amount,
+      // Warunki poprzedniej umowy dla tego lokalu (bez dat, danych najemcy i podpisów)
+      ...(t ? {
+        payment_day: t.payment_day || prev.payment_day,
+        media_mode: t.media_mode || prev.media_mode,
+        media_advance: t.media_advance || "",
+        admin_mode: t.admin_mode || prev.admin_mode,
+        notice_months: t.notice_months || prev.notice_months,
+        smoking_penalty: t.smoking_penalty || prev.smoking_penalty,
+        persons_count: t.persons_count || "",
+      } : {}),
     }));
+    if (t) {
+      setOccasional(!!t.occasional);
+      if (Array.isArray(t.custom_clauses) && t.custom_clauses.length) {
+        setCustomClauses((prev) => {
+          const known = new Set(prev.map((c) => c.key));
+          return [...prev, ...t.custom_clauses.filter((c) => !known.has(c.key))];
+        });
+      }
+      if (t.clauses) setClauses((prev) => ({ ...prev, ...t.clauses }));
+    }
   };
 
   useEffect(() => {
@@ -133,6 +162,22 @@ export default function LeasePage() {
         return acc;
       }, {});
 
+      // Zapamiętujemy warunki umowy w karcie lokalu (do skopiowania dla kolejnego najemcy)
+      if (propertyId && rememberTerms) {
+        try {
+          await axios.put(`${API}/properties/${propertyId}/lease-terms`, {
+            rent_amount: f.rent_amount, deposit_amount: f.deposit_amount, payment_day: f.payment_day,
+            media_mode: f.media_mode, media_advance: f.media_advance, admin_mode: f.admin_mode,
+            notice_months: f.notice_months, smoking_penalty: f.smoking_penalty, persons_count: f.persons_count,
+            occasional,
+            clauses,
+            custom_clauses: customClauses.filter((c) => clauses[c.key]).map((c) => ({ key: c.key, label: c.label })),
+          }, { withCredentials: true });
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
       // 2. Przekazujemy custom_texts do funkcji downloadPdf
       await downloadPdf("/documents/lease", {
         ...f, 
@@ -154,6 +199,18 @@ export default function LeasePage() {
 
       <div className="bg-white border border-ink/10 rounded p-6 space-y-5">
         <PropertyPicker properties={properties} onPick={pickProperty} />
+        {termsLoaded && (
+          <div className="text-xs text-ink/80 bg-green-50 border border-green-300 rounded px-4 py-3 leading-relaxed" data-testid="terms-loaded">
+            Wczytano warunki poprzedniej umowy dla tego lokalu (czynsz, media, wypowiedzenie, klauzule). Zmień tylko to, co się różni:
+            najemcę i daty.
+          </div>
+        )}
+        {propertyId && (
+          <label className="flex items-start gap-3 text-xs text-ink/70 cursor-pointer">
+            <input type="checkbox" data-testid="remember-terms" checked={rememberTerms} onChange={(e) => setRememberTerms(e.target.checked)} className="mt-0.5" />
+            <span>Zapamiętaj warunki tej umowy w karcie lokalu, żeby skopiować je przy kolejnym najemcy (bez dat, danych najemcy i podpisów).</span>
+          </label>
+        )}
 
         <Field label="Rodzaj umowy najmu">
           <select data-testid="lease-type-select" value={occasional ? "1" : "0"} onChange={(e) => setOccasional(e.target.value === "1")} className="w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent">

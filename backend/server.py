@@ -9,7 +9,7 @@ import logging
 from contextlib import suppress, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import bcrypt
 import jwt
@@ -371,6 +371,7 @@ PROPERTY_TEXT_FIELDS = [
     "elec_num", "water_cold_num", "water_hot_num", "gas_num",
     "furniture", "appliances", "keys_count", "remotes_count",
     "walls", "floors", "doors_windows", "installations",
+    "tenant_phone", "tenant_email", "tenant_address", "tenant_account",
 ]
 
 class PropertyIn(BaseModel):
@@ -394,6 +395,10 @@ class PropertyIn(BaseModel):
     floors: Optional[str] = ""
     doors_windows: Optional[str] = ""
     installations: Optional[str] = ""
+    tenant_phone: Optional[str] = ""
+    tenant_email: Optional[str] = ""
+    tenant_address: Optional[str] = ""
+    tenant_account: Optional[str] = ""
 
 class PropertyOut(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -419,6 +424,11 @@ class PropertyOut(BaseModel):
     floors: str = ""
     doors_windows: str = ""
     installations: str = ""
+    tenant_phone: str = ""
+    tenant_email: str = ""
+    tenant_address: str = ""
+    tenant_account: str = ""
+    lease_terms: Optional[dict] = None
 
 def _clean_property_fields(data: PropertyIn) -> dict:
     fields = {
@@ -461,6 +471,46 @@ async def update_property(prop_id: str, data: PropertyIn, user: dict = Depends(g
     if not result:
         raise HTTPException(status_code=404, detail="Nie znaleziono lokalu")
     return result
+
+# Warunki umowy zapamiętane w karcie lokalu (do skopiowania przy kolejnym najemcy).
+# Nie zawierają dat, danych najemcy, podpisów ani lokalu zastępczego.
+class CustomClauseIn(BaseModel):
+    key: str
+    label: str
+
+class LeaseTermsIn(BaseModel):
+    rent_amount: str = ""
+    deposit_amount: str = ""
+    payment_day: str = ""
+    media_mode: str = "direct"
+    media_advance: str = ""
+    admin_mode: str = "landlord"
+    notice_months: str = "1"
+    smoking_penalty: str = "1000"
+    persons_count: str = ""
+    occasional: bool = False
+    clauses: Dict[str, bool] = Field(default_factory=dict)
+    custom_clauses: List[CustomClauseIn] = Field(default_factory=list)
+
+@api_router.put("/properties/{prop_id}/lease-terms")
+async def save_lease_terms(prop_id: str, data: LeaseTermsIn, user: dict = Depends(get_current_user)):
+    terms = {
+        k: (getattr(data, k) or "").strip()[:100]
+        for k in ("rent_amount", "deposit_amount", "payment_day", "media_mode", "media_advance",
+                  "admin_mode", "notice_months", "smoking_penalty", "persons_count")
+    }
+    terms["occasional"] = bool(data.occasional)
+    terms["clauses"] = {str(k)[:60]: bool(v) for k, v in list(data.clauses.items())[:60]}
+    terms["custom_clauses"] = [
+        {"key": c.key.strip()[:60], "label": c.label.strip()[:500]}
+        for c in data.custom_clauses[:30] if c.key.strip() and c.label.strip()
+    ]
+    result = await db.properties.update_one(
+        {"id": prop_id, "user_id": user["id"]}, {"$set": {"lease_terms": terms}}
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Nie znaleziono lokalu")
+    return {"ok": True}
 
 @api_router.delete("/properties/{prop_id}")
 async def delete_property(prop_id: str, user: dict = Depends(get_current_user)):

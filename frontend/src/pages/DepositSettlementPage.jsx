@@ -92,6 +92,7 @@ export default function DepositSettlementPage() {
       deposit_paid: p.deposit || prev.deposit_paid,
       rent_now: hasValue(p.rent) ? p.rent : prev.rent_now,
       rent_start: prev.rent_start || (hasValue(p.rent) ? p.rent : ""),
+      refund_account: p.tenant_account || prev.refund_account,
     }));
   };
 
