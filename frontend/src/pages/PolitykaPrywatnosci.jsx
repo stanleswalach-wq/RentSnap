@@ -47,6 +47,11 @@ export default function PolitykaPrywatnosci() {
               W zakresie danych osób trzecich (np. najemców) zob. punkt 5.
             </li>
             <li>
+              <strong>Przypomnienia e-mail</strong> (rodzaj i termin przypomnienia, tytuł i notatka wpisane przez użytkownika, powiązany lokal,
+              informacja, które wiadomości zostały wysłane). Wiadomości wysyłamy na adres e-mail konta, przez dostawcę usług e-mail (Resend).
+              Cel: świadczenie usługi. Podstawa: wykonanie umowy. Okres: do usunięcia przypomnienia lub konta.
+            </li>
+            <li>
               <strong>Dane wpisywane w generatorach dokumentów</strong> (np. imiona i nazwiska stron, adresy, numery dokumentów
               tożsamości, kwoty, odczyty liczników, podpisy, zdjęcia). Są przetwarzane wyłącznie w celu wygenerowania pliku PDF.
               Nie zapisujemy ich w bazie danych serwisu ani nie przechowujemy wygenerowanych plików na serwerze.

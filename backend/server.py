@@ -63,12 +63,19 @@ async def lifespan(app: FastAPI):
         logging.getLogger(__name__).error("Ostrzeżenie: Błąd połączenia z MongoDB przy starcie: %s", exc)
 
     app.state.index_task = asyncio.create_task(ensure_indexes())
+    app.state.reminder_task = None
+    if os.environ.get("REMINDERS_ENABLED", "1") != "0":
+        app.state.reminder_task = asyncio.create_task(_reminder_loop())
 
     yield
 
     app.state.index_task.cancel()
     with suppress(asyncio.CancelledError):
         await app.state.index_task
+    if app.state.reminder_task:
+        app.state.reminder_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await app.state.reminder_task
     if client:
         client.close()
         logging.getLogger(__name__).info("Zamknięto połączenie z MongoDB.")
@@ -110,6 +117,10 @@ INDEXES = {
         IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created"),
     ],
     "leads": [IndexModel([("created_at", DESCENDING)], name="created_desc")],
+    "reminders": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("user_id", ASCENDING), ("due_date", ASCENDING)], name="user_due"),
+    ],
     "login_attempts": [
         IndexModel([("identifier", ASCENDING)], name="identifier"),
         IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
@@ -564,6 +575,7 @@ async def _build_account_export(user: dict) -> dict:
         "account": {k: user.get(k) for k in ("id", "name", "email", "created_at", "plan", "email_verified")},
         "profile": profile,
         "properties": props,
+        "reminders": await db.reminders.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0, "lock_until": 0}).to_list(1000),
     }
 
 @api_router.get("/account/export-pdf")
@@ -587,6 +599,7 @@ async def delete_account(data: DeleteAccountIn, response: Response, user: dict =
     uid, email = user["id"], user["email"]
     await db.properties.delete_many({"user_id": uid})
     await db.profiles.delete_many({"user_id": uid})
+    await db.reminders.delete_many({"user_id": uid})
     await db.password_resets.delete_many({"user_id": uid})
     await db.email_verifications.delete_many({"user_id": uid})
     await db.leads.delete_many({"email": email})
@@ -819,14 +832,14 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _send_email_sync(to: str, subject: str, html: str) -> None:
-    """Wysyła e-mail przez API Resend (HTTPS, działa na Railway)."""
+def _send_email_sync(to: str, subject: str, html: str) -> bool:
+    """Wysyła e-mail przez API Resend (HTTPS, działa na Railway). Zwraca False, gdy wysyłka się nie udała."""
     log = logging.getLogger(__name__)
     api_key = os.environ.get("RESEND_API_KEY")
     sender = os.environ.get("MAIL_FROM", "LOKUM.PDF <onboarding@resend.dev>")
     if not api_key:
         log.warning("Brak RESEND_API_KEY - e-mail do %s NIE został wysłany.", to)
-        return
+        return False
     payload = json.dumps({"from": sender, "to": [to], "subject": subject, "html": html}).encode("utf-8")
     req = urllib.request.Request(
         "https://api.resend.com/emails",
@@ -841,9 +854,11 @@ def _send_email_sync(to: str, subject: str, html: str) -> None:
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             log.info("Wysłano e-mail (status %s).", resp.status)
+        return True
     except Exception as exc:
         detail = getattr(exc, "read", lambda: b"")().decode("utf-8", "ignore")
         log.error("Błąd wysyłki e-maila: %s %s", exc, detail)
+        return False
 
 
 EMAIL_VERIFY_TTL_HOURS = 48
@@ -1006,6 +1021,269 @@ async def reset_password(data: ResetPasswordRequest):
 @app.get("/")
 async def root():
     return {"message": "LOKUM.PDF API"}
+
+
+# ---------------- Przypomnienia e-mail ----------------
+
+from datetime import date as date_type
+
+try:
+    from zoneinfo import ZoneInfo
+    WARSAW = ZoneInfo("Europe/Warsaw")
+except Exception:  # brak bazy stref czasowych w systemie
+    WARSAW = timezone(timedelta(hours=1))
+
+REMINDER_SEND_HOUR = 8      # maile wychodzą od 8:00 czasu polskiego
+MAX_REMINDERS_PER_USER = 100
+
+REMINDER_KINDS = {
+    "koniec_umowy": {
+        "label": "Koniec umowy najmu",
+        "offsets": [60, 30, 7],
+        "hint": "Zbliża się koniec umowy najmu. Warto z wyprzedzeniem ustalić z najemcą, czy najem jest kontynuowany "
+                "(w zakładce Pisma przygotujesz aneks) albo umówić termin wydania lokalu i protokołu zdawczo-odbiorczego.",
+    },
+    "us_zgloszenie": {
+        "label": "Zgłoszenie najmu okazjonalnego do urzędu skarbowego",
+        "offsets": [7, 3, 1],
+        "hint": "Przy najmie okazjonalnym wynajmujący zgłasza zawarcie umowy naczelnikowi urzędu skarbowego w ciągu 14 dni od rozpoczęcia najmu. "
+                "Sprawdź w urzędzie lub u doradcy, jak dopełnić tego w Twoim przypadku.",
+    },
+    "zwrot_kaucji": {
+        "label": "Termin zwrotu kaucji",
+        "offsets": [7, 2, 0],
+        "hint": "Kaucję należy rozliczyć i zwrócić w ciągu miesiąca od opróżnienia lokalu. "
+                "W zakładce Rozliczenie kaucji przygotujesz rozliczenie (z waloryzacją) w PDF.",
+    },
+    "wlasne": {
+        "label": "Własne przypomnienie",
+        "offsets": [7, 1],
+        "hint": "",
+    },
+}
+
+class ReminderIn(BaseModel):
+    kind: str = "wlasne"
+    title: str = ""
+    due_date: str
+    property_id: Optional[str] = None
+    note: str = ""
+    offsets: Optional[List[int]] = None
+
+class ReminderUpdateIn(BaseModel):
+    title: Optional[str] = None
+    due_date: Optional[str] = None
+    note: Optional[str] = None
+    done: Optional[bool] = None
+    offsets: Optional[List[int]] = None
+
+def _warsaw_now() -> datetime:
+    return datetime.now(WARSAW)
+
+def _parse_due(value: str, *, not_before: Optional[date_type] = None) -> date_type:
+    try:
+        d = date_type.fromisoformat((value or "").strip())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Nieprawidłowa data terminu")
+    today = _warsaw_now().date()
+    if not_before and d < not_before:
+        raise HTTPException(status_code=400, detail="Termin nie może być w przeszłości")
+    if d > today + timedelta(days=3650):
+        raise HTTPException(status_code=400, detail="Termin jest zbyt odległy (maksymalnie 10 lat)")
+    return d
+
+def _clean_offsets(offsets: Optional[List[int]], kind: str) -> List[int]:
+    if offsets is None:
+        return list(REMINDER_KINDS[kind]["offsets"])
+    cleaned = sorted({int(o) for o in offsets if isinstance(o, int) and 0 <= o <= 365}, reverse=True)[:5]
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Wybierz co najmniej jedno wcześniejsze powiadomienie")
+    return cleaned
+
+def _already_past_offsets(offsets: List[int], due: date_type) -> List[int]:
+    """Powiadomienia, których termin już minął w chwili tworzenia przypomnienia - nie wysyłamy ich wstecz."""
+    days_left = (due - _warsaw_now().date()).days
+    return [o for o in offsets if o > days_left]
+
+def _public_reminder(r: dict) -> dict:
+    return {k: v for k, v in r.items() if k not in ("_id", "user_id", "lock_until")}
+
+@api_router.get("/reminders")
+async def list_reminders(user: dict = Depends(get_current_user)):
+    items = await db.reminders.find({"user_id": user["id"]}, {"_id": 0}).sort("due_date", 1).to_list(500)
+    return [_public_reminder(r) for r in items]
+
+@api_router.post("/reminders")
+async def create_reminder(data: ReminderIn, user: dict = Depends(get_verified_user)):
+    if data.kind not in REMINDER_KINDS:
+        raise HTTPException(status_code=400, detail="Nieznany rodzaj przypomnienia")
+    if await db.reminders.count_documents({"user_id": user["id"]}) >= MAX_REMINDERS_PER_USER:
+        raise HTTPException(status_code=400, detail="Osiągnięto limit przypomnień. Usuń nieaktualne.")
+    due = _parse_due(data.due_date, not_before=_warsaw_now().date())
+    offsets = _clean_offsets(data.offsets, data.kind)
+    title = (data.title or "").strip()[:120] or REMINDER_KINDS[data.kind]["label"]
+    label = ""
+    if data.property_id:
+        prop = await db.properties.find_one({"id": data.property_id, "user_id": user["id"]}, {"_id": 0})
+        if not prop:
+            raise HTTPException(status_code=404, detail="Nie znaleziono lokalu")
+        label = (prop.get("address") or "")[:200]
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "kind": data.kind,
+        "title": title,
+        "due_date": due.isoformat(),
+        "property_id": data.property_id or None,
+        "property_label": label,
+        "note": (data.note or "").strip()[:500],
+        "offsets": offsets,
+        "sent": _already_past_offsets(offsets, due),
+        "done": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.reminders.insert_one(dict(doc))
+    return _public_reminder(doc)
+
+@api_router.put("/reminders/{reminder_id}")
+async def update_reminder(reminder_id: str, data: ReminderUpdateIn, user: dict = Depends(get_current_user)):
+    cur = await db.reminders.find_one({"id": reminder_id, "user_id": user["id"]}, {"_id": 0})
+    if not cur:
+        raise HTTPException(status_code=404, detail="Nie znaleziono przypomnienia")
+    upd: dict = {}
+    if data.title is not None:
+        upd["title"] = data.title.strip()[:120] or REMINDER_KINDS.get(cur["kind"], REMINDER_KINDS["wlasne"])["label"]
+    if data.note is not None:
+        upd["note"] = data.note.strip()[:500]
+    if data.done is not None:
+        upd["done"] = bool(data.done)
+    if data.due_date is not None or data.offsets is not None:
+        due = _parse_due(data.due_date, not_before=_warsaw_now().date()) if data.due_date is not None else date_type.fromisoformat(cur["due_date"])
+        offsets = _clean_offsets(data.offsets, cur["kind"]) if data.offsets is not None else cur.get("offsets", [])
+        upd.update({"due_date": due.isoformat(), "offsets": offsets, "sent": _already_past_offsets(offsets, due)})
+    if upd:
+        await db.reminders.update_one({"id": reminder_id, "user_id": user["id"]}, {"$set": upd})
+    fresh = await db.reminders.find_one({"id": reminder_id, "user_id": user["id"]}, {"_id": 0})
+    return _public_reminder(fresh)
+
+@api_router.delete("/reminders/{reminder_id}")
+async def delete_reminder(reminder_id: str, user: dict = Depends(get_current_user)):
+    res = await db.reminders.delete_one({"id": reminder_id, "user_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Nie znaleziono przypomnienia")
+    return {"ok": True}
+
+def _plural_days(n: int) -> str:
+    return "1 dzień" if n == 1 else f"{n} dni"
+
+def _reminder_email(r: dict, days_left: int) -> tuple:
+    frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
+    due = date_type.fromisoformat(r["due_date"])
+    due_pl = due.strftime("%d.%m.%Y")
+    if days_left < 0:
+        when, when_sub = "termin minął", f"termin minął {_plural_days(-days_left)} temu"
+    elif days_left == 0:
+        when, when_sub = "dziś", "termin przypada dzisiaj"
+    elif days_left == 1:
+        when, when_sub = "jutro", "termin przypada jutro"
+    else:
+        when, when_sub = f"za {_plural_days(days_left)}", f"do terminu zostało {_plural_days(days_left)}"
+    subject = f"Przypomnienie: {r['title']} ({when}, {due_pl})"
+    hint = REMINDER_KINDS.get(r.get("kind"), REMINDER_KINDS["wlasne"])["hint"]
+    rows = f"<p style='margin:0 0 6px'><strong>{html_escape(r['title'])}</strong></p>"
+    rows += f"<p style='margin:0 0 6px'>Termin: <strong>{due_pl}</strong> ({when_sub})</p>"
+    if r.get("property_label"):
+        rows += f"<p style='margin:0 0 6px'>Lokal: {html_escape(r['property_label'])}</p>"
+    if r.get("note"):
+        rows += f"<p style='margin:0 0 6px'>Notatka: {html_escape(r['note'])}</p>"
+    if hint:
+        rows += f"<p style='margin:12px 0 0;color:#444'>{html_escape(hint)}</p>"
+    html = f"""
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#111;line-height:1.5">
+      <h2 style="margin:0 0 16px">Przypomnienie z LOKUM.PDF</h2>
+      {rows}
+      <p style="margin:20px 0"><a href="{frontend}/panel/przypomnienia" style="background:#c2410c;color:#fff;padding:10px 18px;border-radius:4px;text-decoration:none">Otwórz panel</a></p>
+      <p style="font-size:12px;color:#777">Dostajesz tę wiadomość, bo sam(a) ustawiłeś(aś) to przypomnienie w LOKUM.PDF. Możesz je oznaczyć jako zrobione lub usunąć w panelu, wtedy kolejne maile nie wyjdą.
+      Przypomnienie jest pomocą organizacyjną, nie porada prawną.</p>
+    </div>"""
+    return subject, html
+
+async def process_reminders(now: Optional[datetime] = None) -> int:
+    """Wysyła zaległe przypomnienia. Zwraca liczbę wysłanych maili. Jeden mail na przypomnienie na przebieg."""
+    log = logging.getLogger(__name__)
+    now = now or _warsaw_now()
+    if now.hour < REMINDER_SEND_HOUR:
+        return 0
+    today = now.date()
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    sent_count = 0
+    async for r in db.reminders.find({"done": {"$ne": True}}, {"_id": 0}):
+        try:
+            due = date_type.fromisoformat(r["due_date"])
+            days_left = (due - today).days
+            sent = set(r.get("sent", []))
+            pending = [o for o in r.get("offsets", []) if days_left <= o and o not in sent]
+            if not pending:
+                continue
+            if days_left < -3:
+                # Po terminie nie wysyłamy już nic, tylko zamykamy przypomnienie
+                await db.reminders.update_one({"id": r["id"]}, {"$addToSet": {"sent": {"$each": pending}}})
+                continue
+            claimed = await db.reminders.find_one_and_update(
+                {"id": r["id"], "$or": [{"lock_until": {"$exists": False}}, {"lock_until": None}, {"lock_until": {"$lt": now_utc}}]},
+                {"$set": {"lock_until": now_utc + timedelta(minutes=10)}},
+            )
+            if not claimed:
+                continue
+            user = await db.users.find_one({"id": r["user_id"]}, {"_id": 0, "email": 1, "email_verified": 1})
+            if not user or user.get("email_verified") is False:
+                await db.reminders.update_one({"id": r["id"]}, {"$unset": {"lock_until": ""}})
+                continue
+            subject, html = _reminder_email(r, days_left)
+            ok = await asyncio.to_thread(_send_email_sync, user["email"], subject, html)
+            if ok is False:
+                continue  # blokada wygaśnie po 10 minutach i wtedy spróbujemy ponownie
+            await db.reminders.update_one(
+                {"id": r["id"]},
+                {"$addToSet": {"sent": {"$each": pending}}, "$set": {"last_sent_at": datetime.now(timezone.utc).isoformat()}, "$unset": {"lock_until": ""}},
+            )
+            sent_count += 1
+        except Exception as exc:
+            log.error("process_reminders(%s): %s", r.get("id"), exc)
+    return sent_count
+
+async def _reminder_loop() -> None:
+    log = logging.getLogger(__name__)
+    await asyncio.sleep(30)
+    while True:
+        try:
+            n = await process_reminders()
+            if n:
+                log.info("Wysłano przypomnienia: %s", n)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.error("Błąd pętli przypomnień: %s", exc)
+        await asyncio.sleep(900)
+
+@api_router.post("/reminders/send-test")
+async def send_test_reminder(user: dict = Depends(get_verified_user)):
+    """Wysyła próbną wiadomość, żeby użytkownik sprawdził, że maile docierają (limit: raz na minutę)."""
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    last = user.get("reminder_test_at")
+    if isinstance(last, datetime) and (now_utc - last).total_seconds() < 60:
+        raise HTTPException(status_code=429, detail="Poczekaj minutę przed kolejną próbą")
+    await db.users.update_one({"id": user["id"]}, {"$set": {"reminder_test_at": now_utc}})
+    sample = {
+        "title": "Przykładowe przypomnienie", "kind": "wlasne", "property_label": "",
+        "due_date": (_warsaw_now().date() + timedelta(days=7)).isoformat(),
+        "note": "To wiadomość próbna. Tak będą wyglądały Twoje przypomnienia.",
+    }
+    subject, html = _reminder_email(sample, 7)
+    ok = await asyncio.to_thread(_send_email_sync, user["email"], subject, html)
+    if ok is False:
+        raise HTTPException(status_code=502, detail="Nie udało się wysłać wiadomości. Spróbuj później.")
+    return {"ok": True}
 
 app.include_router(api_router)
 

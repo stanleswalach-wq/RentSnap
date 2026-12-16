@@ -5,6 +5,11 @@ import SignatureField from "@/components/SignatureField";
 import { downloadPdf } from "@/lib/pdf";
 import PropertyPicker from "@/components/PropertyPicker";
 import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
+import axios from "axios";
+import { toast } from "sonner";
+import { plToIso, addMonthIso, todayIso } from "@/lib/dates";
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const PRESETS = [
   "Zaległy czynsz",
@@ -85,6 +90,7 @@ export default function DepositSettlementPage() {
   }, [profile]);
 
   const pickProperty = (p) => {
+    setPropertyId(p.id);
     setF((prev) => ({
       ...prev,
       address: p.address || prev.address,
@@ -100,12 +106,32 @@ export default function DepositSettlementPage() {
   const updateRow = (id, key, value) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, [key]: value } : r)));
   const removeRow = (id) => setRows((prev) => prev.filter((r) => r.id !== id));
 
+  const [addReminder, setAddReminder] = useState(true);
+  const [propertyId, setPropertyId] = useState(null);
+
   const calc = useMemo(() => calculate(f, rows), [f, rows]);
 
   const generate = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
+      if (addReminder) {
+        const vac = plToIso(f.vacated_date);
+        const due = vac ? addMonthIso(vac) : "";
+        if (due && due >= todayIso()) {
+          try {
+            await axios.post(`${API}/reminders`, {
+              kind: "zwrot_kaucji",
+              title: `Zwrot kaucji${f.address ? ` (${f.address})` : ""}`.slice(0, 120),
+              due_date: due,
+              property_id: propertyId || null,
+            }, { withCredentials: true });
+            toast.success("Dodano przypomnienie e-mail o terminie zwrotu kaucji.");
+          } catch (err) {
+            console.error(err);
+          }
+        }
+      }
       await downloadPdf(
         "/documents/deposit-settlement",
         {
@@ -240,7 +266,12 @@ export default function DepositSettlementPage() {
         </div>
       </div>
 
-      <button type="submit" disabled={busy} data-testid="ds-generate-button" className="mt-8 inline-flex items-center gap-2 bg-accent text-white font-display uppercase tracking-wider text-base px-8 py-4 rounded hover:bg-accent-dark transition-colors disabled:opacity-50">
+      <label className="flex items-start gap-3 text-xs text-ink/70 cursor-pointer mt-8">
+        <input type="checkbox" data-testid="ds-add-reminder" checked={addReminder} onChange={(e) => setAddReminder(e.target.checked)} className="mt-0.5" />
+        <span>Dodaj przypomnienie e-mail o terminie zwrotu kaucji (miesiąc od opróżnienia lokalu).</span>
+      </label>
+
+      <button type="submit" disabled={busy} data-testid="ds-generate-button" className="mt-4 inline-flex items-center gap-2 bg-accent text-white font-display uppercase tracking-wider text-base px-8 py-4 rounded hover:bg-accent-dark transition-colors disabled:opacity-50">
         <Calculator size={18} /> {busy ? "Generowanie..." : "Generuj rozliczenie PDF"}
       </button>
     </form>

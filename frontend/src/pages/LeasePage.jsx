@@ -5,6 +5,8 @@ import SignatureField from "@/components/SignatureField";
 import { downloadPdf } from "@/lib/pdf";
 import PropertyPicker from "@/components/PropertyPicker";
 import axios from "axios";
+import { toast } from "sonner";
+import { plToIso, addDaysIso, todayIso } from "@/lib/dates";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
@@ -67,6 +69,7 @@ export default function LeasePage() {
   const [propertyId, setPropertyId] = useState(null);
   const [termsLoaded, setTermsLoaded] = useState(false);
   const [rememberTerms, setRememberTerms] = useState(true);
+  const [addReminders, setAddReminders] = useState(true);
   const { profile, properties } = useSavedData();
 
   // Dane wynajmującego i dzisiejsza data uzupełniają się same (tylko puste pola)
@@ -178,6 +181,30 @@ export default function LeasePage() {
         }
       }
 
+      // Przypomnienia e-mail: koniec umowy i (przy najmie okazjonalnym) zgłoszenie do urzędu skarbowego
+      if (addReminders) {
+        const endIso = plToIso(f.end_date);
+        const startIso = plToIso(f.start_date);
+        const label = f.address ? ` (${f.address})` : "";
+        const jobs = [];
+        if (endIso && endIso >= todayIso()) {
+          jobs.push({ kind: "koniec_umowy", title: `Koniec umowy najmu${label}`.slice(0, 120), due_date: endIso });
+        }
+        if (occasional && startIso && addDaysIso(startIso, 14) >= todayIso()) {
+          jobs.push({ kind: "us_zgloszenie", title: `Zgłoszenie najmu okazjonalnego do US${label}`.slice(0, 120), due_date: addDaysIso(startIso, 14) });
+        }
+        let created = 0;
+        for (const j of jobs) {
+          try {
+            await axios.post(`${API}/reminders`, { ...j, property_id: propertyId || null }, { withCredentials: true });
+            created += 1;
+          } catch (err) {
+            console.error(err);
+          }
+        }
+        if (created > 0) toast.success(`Dodano przypomnienia e-mail: ${created}. Zobaczysz je w zakładce Przypomnienia.`);
+      }
+
       // 2. Przekazujemy custom_texts do funkcji downloadPdf
       await downloadPdf("/documents/lease", {
         ...f, 
@@ -205,6 +232,10 @@ export default function LeasePage() {
             najemcę i daty.
           </div>
         )}
+        <label className="flex items-start gap-3 text-xs text-ink/70 cursor-pointer">
+          <input type="checkbox" data-testid="add-reminders" checked={addReminders} onChange={(e) => setAddReminders(e.target.checked)} className="mt-0.5" />
+          <span>Dodaj przypomnienia e-mail: o końcu umowy{occasional ? " oraz o zgłoszeniu najmu okazjonalnego do urzędu skarbowego (14 dni od startu)" : ""}.</span>
+        </label>
         {propertyId && (
           <label className="flex items-start gap-3 text-xs text-ink/70 cursor-pointer">
             <input type="checkbox" data-testid="remember-terms" checked={rememberTerms} onChange={(e) => setRememberTerms(e.target.checked)} className="mt-0.5" />
