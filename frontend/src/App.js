@@ -11,6 +11,7 @@ import DepositPage from "@/pages/DepositPage";
 import ProtocolPage from "@/pages/ProtocolPage";
 import UtilitiesPage from "@/pages/UtilitiesPage";
 import LettersPage from "@/pages/LettersPage";
+import AccountPage from "@/pages/AccountPage";
 import ForgotPassword from "@/pages/ForgotPassword";
 import ResetPassword from "@/pages/ResetPassword";
 import VerifyEmail from "@/pages/VerifyEmail";
@@ -57,6 +58,7 @@ function App() {
               <Route path="protokol" element={<ProtocolPage />} />
               <Route path="media" element={<UtilitiesPage />} />
               <Route path="pisma" element={<LettersPage />} />
+              <Route path="konto" element={<AccountPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

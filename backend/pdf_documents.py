@@ -162,7 +162,8 @@ def generate_lease_pdf(data: dict) -> bytes:
     doc.paragraph(
         f"1. Tytułem zabezpieczenia ewentualnych roszczeń, Najemca wpłaca kaucję w wysokości "
         f"{_v(data, 'deposit_amount')} PLN.\n"
-        "2. Kaucja podlega zwrotowi w ciągu 30 dni od dnia opróżnienia lokalu, po potrąceniu ewentualnych należności."
+        "2. Kaucja podlega zwrotowi w ciągu miesiąca od dnia opróżnienia lokalu, po potrąceniu należności Wynajmującego "
+        "z tytułu najmu lokalu, w kwocie zwaloryzowanej zgodnie z przepisami Ustawy o ochronie praw lokatorów."
     )
 
     if occasional:
@@ -192,8 +193,17 @@ def generate_lease_pdf(data: dict) -> bytes:
             f"{notice}-miesięcznego okresu wypowiedzenia, ze skutkiem na koniec miesiąca kalendarzowego."
         )
     term_lines.append(
-        "2. Wynajmujący może wypowiedzieć umowę w przypadkach i na zasadach przewidzianych w przepisach "
-        "Ustawy o ochronie praw lokatorów."
+        "2. Wynajmujący może wypowiedzieć umowę przed upływem okresu, na który została zawarta, z zachowaniem "
+        "miesięcznego terminu wypowiedzenia, na koniec miesiąca kalendarzowego, w formie pisemnej z podaniem przyczyny, "
+        "wyłącznie w następujących przypadkach:\n"
+        "a) Najemca zwleka z zapłatą czynszu lub innych opłat za używanie lokalu co najmniej za trzy pełne okresy "
+        "płatności, mimo uprzedzenia go na piśmie o zamiarze wypowiedzenia umowy i wyznaczenia dodatkowego, miesięcznego "
+        "terminu do zapłaty zaległych i bieżących należności;\n"
+        "b) Najemca używa lokalu sprzecznie z umową lub zaniedbuje obowiązki, powodując zniszczenie urządzeń "
+        "przeznaczonych do wspólnego korzystania przez mieszkańców albo wykracza w sposób rażący lub uporczywy przeciw "
+        "porządkowi domowemu, czyniąc uciążliwym korzystanie z innych lokali;\n"
+        "c) Najemca wynajmuje, podnajmuje albo oddaje do bezpłatnego używania lokal lub jego część bez wymaganej "
+        "pisemnej zgody Wynajmującego."
     )
     term_lines.append("3. Wypowiedzenie wymaga formy pisemnej.")
     term_lines.append(
@@ -231,6 +241,28 @@ def generate_lease_pdf(data: dict) -> bytes:
         i += 1
     if clauses.get("inspection_access", True):
         doc.paragraph(f"{i}. Wynajmujący zastrzega sobie prawo do wglądu w stan lokalu oraz dokonania niezbędnych przeglądów technicznych, po wcześniejszym uzgodnieniu terminu z Najemcą.")
+        i += 1
+
+    if clauses.get("max_persons", False):
+        n = _v(data, "persons_count", "")
+        if n and n != "-":
+            head = f"Limit liczby osób zamieszkujących w lokalu wynosi: {n}."
+        else:
+            head = "W lokalu mogą zamieszkiwać wyłącznie Najemca i osoby wskazane przez niego w umowie."
+        doc.paragraph(f"{i}. {head} Zamieszkanie dodatkowych osób wymaga pisemnej zgody Wynajmującego.")
+        i += 1
+    if clauses.get("minor_repairs", True):
+        doc.paragraph(
+            f"{i}. Najemca ponosi koszty drobnych napraw i bieżącej konserwacji lokalu i wyposażenia wynikających z jego "
+            "używania (np. wymiana żarówek, uszczelek, baterii, bieżąca konserwacja sprzętów). Naprawy wynikające ze zużycia, "
+            "awarii lub wad instalacji, a także remonty, pokrywa Wynajmujący, o ile awaria nie powstała z winy Najemcy."
+        )
+        i += 1
+    if clauses.get("tenant_insurance", False):
+        doc.paragraph(
+            f"{i}. Najemca zobowiązuje się zawrzeć i utrzymywać przez cały okres najmu ubezpieczenie odpowiedzialności "
+            "cywilnej w życiu prywatnym oraz na żądanie Wynajmującego przedstawić aktualną polisę."
+        )
         i += 1
 
     # Automatyczne dodawanie własnych klauzul i pomijanie usuniętych
@@ -551,4 +583,42 @@ def generate_termination_pdf(data: dict) -> bytes:
         doc.paragraph(str(data["extra"]).strip())
     doc.spacer(4)
     doc.signature_block("Podpis", "Potwierdzenie odbioru (data i podpis)")
+    return doc.save()
+
+
+def generate_rent_increase_pdf(data: dict) -> bytes:
+    title = "WYPOWIEDZENIE WYSOKOŚCI CZYNSZU"
+    doc = PDFDoc(title)
+    _letter_header(
+        doc, data,
+        "Wynajmujący (nadawca)", _v(data, "landlord_name", ""), _v(data, "landlord_address", ""),
+        "Najemca (adresat)", _v(data, "tenant_name", ""), _v(data, "tenant_address", "") or _v(data, "address", ""),
+    )
+    doc.heading(title)
+    doc.paragraph("(podwyżka czynszu)", bold=True)
+    doc.spacer(2)
+    old = f" (obecnie {_v(data, 'old_rent')} PLN miesięcznie)" if _is_set(data, "old_rent") else ""
+    doc.paragraph(
+        f"Na podstawie art. 8a {_ACT}, wypowiadam dotychczasową wysokość czynszu najmu lokalu położonego pod adresem "
+        f"{_v(data, 'address')}, wynikającą z umowy najmu z dnia {_v(data, 'lease_date')}{old}."
+    )
+    doc.paragraph(
+        f"Nowa wysokość czynszu wynosi <b>{_v(data, 'new_rent')} PLN miesięcznie</b> i obowiązuje od dnia "
+        f"<b>{_v(data, 'rent_from')}</b>."
+    )
+    doc.paragraph(
+        "Wypowiedzenie następuje z zachowaniem trzymiesięcznego terminu (lub dłuższego, jeśli przewiduje go umowa), "
+        "na koniec miesiąca kalendarzowego."
+    )
+    if _is_set(data, "raise_reason"):
+        doc.paragraph(f"<b>Przyczyna i kalkulacja podwyżki:</b> {_v(data, 'raise_reason')}")
+    doc.paragraph(
+        "Pouczenie: zgodnie z art. 8a ust. 5 ustawy, w ciągu 2 miesięcy od dnia otrzymania niniejszego wypowiedzenia "
+        "Najemca może odmówić na piśmie przyjęcia podwyżki ze skutkiem rozwiązania najmu z upływem okresu wypowiedzenia "
+        "albo wnieść do sądu pozew o ustalenie, że podwyżka jest nieuzasadniona lub została dokonana w wysokości wyższej "
+        "niż uzasadniona.",
+        size=9,
+    )
+    doc.spacer(4)
+    doc.signature_block("Podpis Wynajmującego", "Potwierdzenie odbioru (data i podpis)")
     return doc.save()

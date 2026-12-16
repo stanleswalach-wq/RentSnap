@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import axios from "axios";
 import { toast } from "sonner";
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
-import { Building2, FileText, HandCoins, ClipboardCheck, Zap, Mail, LogOut } from "lucide-react";
+import { Building2, FileText, HandCoins, ClipboardCheck, Zap, Mail, Settings, LogOut } from "lucide-react";
 import { useAuth, formatApiError } from "@/context/AuthContext";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -14,6 +14,7 @@ const NAV = [
   { to: "/panel/protokol", label: "Protokół zdawczy", icon: ClipboardCheck, testid: "nav-protocol" },
   { to: "/panel/media", label: "Rozliczenie mediów", icon: Zap, testid: "nav-utilities" },
   { to: "/panel/pisma", label: "Pisma (aneks, wezwanie)", icon: Mail, testid: "nav-letters" },
+  { to: "/panel/konto", label: "Konto i dane", icon: Settings, testid: "nav-account" },
 ];
 
 export default function DashboardLayout() {

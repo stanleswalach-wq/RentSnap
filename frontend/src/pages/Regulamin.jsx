@@ -59,7 +59,7 @@ export default function Regulamin() {
           <ul className="list-disc pl-6 space-y-1">
             <li>Konto może założyć osoba pełnoletnia, podając prawdziwe imię i adres e-mail oraz ustalając hasło.</li>
             <li>Użytkownik odpowiada za zachowanie hasła w tajemnicy i za działania wykonane z użyciem jego konta.</li>
-            <li>Użytkownik może w każdej chwili zrezygnować z usługi i zażądać usunięcia konta, pisząc na adres kontakt@lokumpdf.pl.</li>
+            <li>Użytkownik może w każdej chwili zrezygnować z usługi i usunąć konto samodzielnie w panelu (zakładka „Konto i dane”) albo zażądać jego usunięcia, pisząc na adres kontakt@lokumpdf.pl.</li>
             <li>Usługodawca może zablokować lub usunąć konto w razie naruszenia Regulaminu, o ile to możliwe, po uprzedzeniu użytkownika.</li>
           </ul>
         </section>

@@ -13,14 +13,22 @@ const ID_PRESETS = [
 ];
 
 const DEFAULT_CLAUSES = [
-  { key: "no_smoking", label: "Zakaz palenia (wyroby tytoniowe, e-papierosy)" },
-  { key: "no_sublet", label: "Zakaz podnajmu bez zgody właściciela" },
-  { key: "no_business", label: "Zakaz prowadzenia działalności gospodarczej w lokalu" },
-  { key: "no_pets", label: "Wymagana zgoda na trzymanie zwierząt" },
-  { key: "quiet_hours", label: "Obowiązek przestrzegania ciszy nocnej (22:00-6:00)" },
-  { key: "report_defects", label: "Obowiązek niezwłocznego zgłaszania awarii i usterek" },
-  { key: "inspection_access", label: "Prawo do przeglądu lokalu po uzgodnieniu terminu" },
+  { key: "no_smoking", label: "Zakaz palenia (wyroby tytoniowe, e-papierosy)", hint: "Za złamanie zakazu najemca płaci karę umowną. Sąd może ją miarkować, a koszty ozonowania lub malowania możesz dochodzić dodatkowo jako odszkodowanie uzupełniające." },
+  { key: "no_sublet", label: "Zakaz podnajmu bez zgody właściciela", hint: "Podnajem bez Twojej pisemnej zgody jest jednym z ustawowych powodów wypowiedzenia umowy." },
+  { key: "no_business", label: "Zakaz prowadzenia działalności gospodarczej w lokalu", hint: "Lokal tylko na cele mieszkalne. Najemca nie prowadzi w nim firmy bez Twojej zgody." },
+  { key: "no_pets", label: "Wymagana zgoda na trzymanie zwierząt", hint: "Zaznaczone: zwierzęta tylko za Twoją pisemną zgodą. Odznaczone: umowa o zwierzętach milczy, więc najemca może je mieć." },
+  { key: "quiet_hours", label: "Obowiązek przestrzegania ciszy nocnej (22:00-6:00)", hint: "Odwołuje się do regulaminu budynku. Rażące lub uporczywe naruszanie porządku domowego może być powodem wypowiedzenia." },
+  { key: "report_defects", label: "Obowiązek niezwłocznego zgłaszania awarii i usterek", hint: "Najemca odpowiada za szkody, które powstały przez zwłokę w zgłoszeniu awarii." },
+  { key: "inspection_access", label: "Prawo do przeglądu lokalu po uzgodnieniu terminu", hint: "Wizyty kontrolne tylko po uzgodnieniu terminu. Chroni prywatność najemcy i zmniejsza ryzyko sporu." },
+  { key: "max_persons", label: "Limit liczby osób mieszkających w lokalu", hint: "Zamieszkanie dodatkowych osób wymaga Twojej pisemnej zgody. Wpisz poniżej dozwoloną liczbę osób." },
+  { key: "minor_repairs", label: "Drobne naprawy i bieżąca konserwacja po stronie najemcy", hint: "Najemca pokrywa drobne naprawy wynikające z używania lokalu (żarówki, uszczelki, baterie). Awarie i remonty pokrywasz Ty, chyba że to wina najemcy." },
+  { key: "tenant_insurance", label: "Obowiązek ubezpieczenia OC najemcy", hint: "Najemca zawiera ubezpieczenie odpowiedzialności cywilnej w życiu prywatnym i na żądanie okazuje polisę. Chroni Cię przy szkodach, np. zalaniu sąsiadów." },
 ];
+
+const toNum = (v) => {
+  const n = parseFloat(String(v || "").replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(n) ? n : 0;
+};
 
 export default function LeasePage() {
   const [occasional, setOccasional] = useState(false);
@@ -29,13 +37,14 @@ export default function LeasePage() {
     landlord_name: "", landlord_id: "", tenant_name: "", tenant_id: "",
     rent_amount: "", deposit_amount: "", payment_day: "",
     start_date: "", end_date: "", alt_address: "", alt_owner: "",
-    smoking_penalty: "1000",
+    smoking_penalty: "1000", persons_count: "",
     bank_account: "", media_mode: "direct", media_advance: "", admin_mode: "landlord", notice_months: "1",
   });
 
   const [clauses, setClauses] = useState({ 
     no_smoking: true, no_sublet: true, no_business: true, 
-    no_pets: false, quiet_hours: true, report_defects: true, inspection_access: true 
+    no_pets: false, quiet_hours: true, report_defects: true, inspection_access: true,
+    max_persons: false, minor_repairs: true, tenant_insurance: false,
   });
 
   // Własne klauzule zapisywane w pamięci przeglądarki
@@ -186,6 +195,29 @@ export default function LeasePage() {
           <Field label="Data od"><TextInput required testid="lease-start" value={f.start_date} onChange={set("start_date")} placeholder="01.03.2026" /></Field>
           <Field label="Data do"><TextInput required testid="lease-end" value={f.end_date} onChange={set("end_date")} placeholder="28.02.2027" /></Field>
         </div>
+        {(() => {
+          const rent = toNum(f.rent_amount);
+          const deposit = toNum(f.deposit_amount);
+          const limit = occasional ? 6 : 12;
+          const exceeded = rent > 0 && deposit > limit * rent;
+          return (
+            <div className="space-y-2" data-testid="lease-finance-hints">
+              {exceeded && (
+                <div className="text-xs text-red-800 bg-red-50 border border-red-300 rounded px-4 py-3" data-testid="lease-deposit-warning">
+                  Kaucja ({deposit} PLN) przekracza dozwolony limit: {limit}-krotność miesięcznego czynszu ({limit * rent} PLN).
+                  Obniż kwotę kaucji.
+                </div>
+              )}
+              <p className="text-xs text-ink/60 leading-relaxed">
+                <b>Kaucja:</b> przy zwykłym najmie do 12-krotności miesięcznego czynszu, przy najmie okazjonalnym do 6-krotności.
+                Zwracasz ją w ciągu miesiąca od opróżnienia lokalu (po potrąceniu należności) i w kwocie zwaloryzowanej.
+              </p>
+              <p className="text-xs text-ink/60 leading-relaxed">
+                <b>Czas umowy:</b> umowa na czas dłuższy niż rok musi być zawarta na piśmie. Bez tego uznaje się ją za zawartą na czas nieoznaczony.
+              </p>
+            </div>
+          );
+        })()}
 
         <h4 className="font-display uppercase text-base pt-2">Media i opłaty</h4>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -208,6 +240,11 @@ export default function LeasePage() {
         )}
 
         <h4 className="font-display uppercase text-base pt-2">Wcześniejsze wypowiedzenie</h4>
+        <p className="text-xs text-ink/60 leading-relaxed">
+          Umowę na czas określony można wypowiedzieć tylko w przypadkach wpisanych w samej umowie. Dlatego aplikacja wpisuje do niej
+          powody wypowiedzenia przez Wynajmującego, które dopuszcza ustawa o ochronie praw lokatorów (zaległość za 3 pełne okresy płatności
+          po uprzedzeniu, rażące naruszanie umowy lub porządku, podnajem bez zgody), oraz Twój wybór dla Najemcy.
+        </p>
         <Field label="Czy Najemca może wypowiedzieć umowę przed końcem okresu?">
           <select data-testid="lease-notice" value={f.notice_months} onChange={set("notice_months")} className="w-full bg-white border border-ink/20 rounded px-4 py-2.5 text-sm focus:outline-none focus:border-accent">
             <option value="1">Tak, z 1-miesięcznym okresem wypowiedzenia</option>
@@ -249,9 +286,17 @@ export default function LeasePage() {
           {DEFAULT_CLAUSES.map((c) => (
             <label key={c.key} className="flex items-start gap-3 text-sm cursor-pointer" data-testid={`clause-${c.key}`}>
               <input type="checkbox" checked={clauses[c.key] ?? false} onChange={(e) => setClauses({ ...clauses, [c.key]: e.target.checked })} className="mt-1 accent-[#b5381f]" />
-              <span>{c.label}</span>
+              <span>
+                {c.label}
+                <span className="block text-xs text-ink/55 mt-0.5">{c.hint}</span>
+              </span>
             </label>
           ))}
+          {clauses.max_persons && (
+            <div className="pl-7 max-w-xs">
+              <Field label="Maksymalna liczba osób w lokalu"><TextInput testid="lease-persons" value={f.persons_count} onChange={set("persons_count")} placeholder="2" /></Field>
+            </div>
+          )}
 
           {/* Własne klauzule z przyciskiem Usuń */}
           {customClauses.map((c) => (
@@ -288,6 +333,12 @@ export default function LeasePage() {
         )}
 
         <h4 className="font-display uppercase text-base pt-2">Podpisy stron</h4>
+        <div className="text-xs text-ink/85 bg-amber-50 border border-amber-300 rounded px-4 py-3 leading-relaxed" data-testid="lease-signature-warning">
+          <b>Uwaga:</b> podpis narysowany na ekranie <b>nie jest kwalifikowanym podpisem elektronicznym</b> i nie zastępuje formy pisemnej umowy.
+          Umowę najmu <b>wydrukuj i podpisz odręcznie</b> (obie strony). Jest to ważne, bo umowa na czas dłuższy niż rok bez formy pisemnej
+          jest traktowana jako zawarta na czas nieoznaczony, a najem okazjonalny bez formy pisemnej jest nieważny. Podpisy poniżej są opcjonalne
+          i mają znaczenie wyłącznie poglądowe.
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <SignatureField label="Podpis Wynajmującego" testid="lease-landlord-signature" onChange={setLandlordSig} />
           <SignatureField label="Podpis Najemcy" testid="lease-tenant-signature" onChange={setTenantSig} />

@@ -19,7 +19,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
 from fastapi import BackgroundTasks, Depends, FastAPI, APIRouter, HTTPException, Request, Response
-from fastapi.responses import Response as RawResponse
+from fastapi.responses import JSONResponse, Response as RawResponse
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -33,6 +33,7 @@ from pdf_documents import (
     generate_lease_pdf,
     generate_payment_demand_pdf,
     generate_protocol_pdf,
+    generate_rent_increase_pdf,
     generate_termination_pdf,
     generate_utilities_pdf,
 )
@@ -498,6 +499,43 @@ async def save_profile(data: ProfileIn, user: dict = Depends(get_current_user)):
     await db.profiles.update_one({"user_id": user["id"]}, {"$set": fields}, upsert=True)
     return fields
 
+# ---------------- Konto: eksport i usunięcie danych ----------------
+
+class DeleteAccountIn(BaseModel):
+    password: str
+
+@api_router.get("/account/export")
+async def export_account(user: dict = Depends(get_current_user)):
+    profile = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0, "user_id": 0}) or {}
+    props = await db.properties.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0}).sort("created_at", -1).to_list(1000)
+    payload = {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "account": {k: user.get(k) for k in ("id", "name", "email", "created_at", "plan", "email_verified")},
+        "profile": profile,
+        "properties": props,
+    }
+    return JSONResponse(
+        content=payload,
+        headers={"Content-Disposition": 'attachment; filename="lokum-moje-dane.json"'},
+    )
+
+@api_router.post("/account/delete")
+async def delete_account(data: DeleteAccountIn, response: Response, user: dict = Depends(get_current_user)):
+    full = await db.users.find_one({"id": user["id"]})
+    if not full or not verify_password(data.password, full["password_hash"]):
+        raise HTTPException(status_code=401, detail="Nieprawidłowe hasło")
+    uid, email = user["id"], user["email"]
+    await db.properties.delete_many({"user_id": uid})
+    await db.profiles.delete_many({"user_id": uid})
+    await db.password_resets.delete_many({"user_id": uid})
+    await db.email_verifications.delete_many({"user_id": uid})
+    await db.leads.delete_many({"email": email})
+    await db.login_attempts.delete_many({"identifier": {"$regex": ":" + re.escape(email) + "$"}})
+    await db.users.delete_one({"id": uid})
+    response.delete_cookie("access_token", path="/", secure=True, samesite="none")
+    response.delete_cookie("refresh_token", path="/", secure=True, samesite="none")
+    return {"ok": True}
+
 # ---------------- PDF generators ----------------
 
 def pdf_response(pdf_bytes: bytes, filename: str) -> RawResponse:
@@ -529,6 +567,7 @@ class LeaseIn(BaseModel):
     alt_owner: str = ""
     smoking_penalty: str = "1000"
     bank_account: str = ""
+    persons_count: str = ""
     media_mode: str = "direct"
     media_advance: str = ""
     admin_mode: str = "landlord"
@@ -547,6 +586,7 @@ LETTER_KINDS = {
     "aneks": (generate_annex_pdf, "aneks-do-umowy.pdf"),
     "wezwanie": (generate_payment_demand_pdf, "wezwanie-do-zaplaty.pdf"),
     "wypowiedzenie": (generate_termination_pdf, "wypowiedzenie-umowy-najmu.pdf"),
+    "podwyzka": (generate_rent_increase_pdf, "wypowiedzenie-wysokosci-czynszu.pdf"),
 }
 
 class LetterIn(BaseModel):
@@ -580,6 +620,9 @@ class LetterIn(BaseModel):
     arrears_info: str = ""
     end_date: str = ""
     extra: str = ""
+    # podwyżka czynszu
+    old_rent: str = ""
+    raise_reason: str = ""
 
 @api_router.post("/documents/letter")
 async def letter_pdf(data: LetterIn, user: dict = Depends(get_verified_user)):

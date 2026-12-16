@@ -8,6 +8,7 @@ import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
 const KINDS = [
   { id: "aneks", label: "Aneks do umowy", file: "aneks-do-umowy.pdf" },
   { id: "wezwanie", label: "Wezwanie do zapłaty", file: "wezwanie-do-zaplaty.pdf" },
+  { id: "podwyzka", label: "Podwyżka czynszu", file: "wypowiedzenie-wysokosci-czynszu.pdf" },
   { id: "wypowiedzenie", label: "Wypowiedzenie umowy", file: "wypowiedzenie-umowy-najmu.pdf" },
 ];
 
@@ -23,7 +24,18 @@ const INITIAL = {
   amount: "", title: "", due_days: "7", bank_account: "", interest: true, warn_termination: false,
   // wypowiedzenie
   from_party: "landlord", reason: "arrears", reason_text: "", warning_date: "", arrears_info: "", end_date: "", extra: "",
+  // podwyżka czynszu
+  old_rent: "", raise_reason: "",
 };
+
+// Pierwszy dzień miesiąca po upływie 3 miesięcy od daty pisma (DD.MM.RRRR): wypowiedzenie czynszu na 3 miesiące, na koniec miesiąca
+function rentIncreaseFrom(dateStr) {
+  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec((dateStr || "").trim());
+  if (!m) return "";
+  const d = new Date(Number(m[3]), Number(m[2]) - 1 + 4, 1);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+}
 
 // Ostatni dzień miesiąca następującego po miesiącu daty (DD.MM.RRRR) – wypowiedzenie "na miesiąc naprzód, na koniec miesiąca"
 function endOfNextMonth(dateStr) {
@@ -142,6 +154,7 @@ export default function LettersPage() {
             <Note>
               Uwaga: przy <b>najmie okazjonalnym</b> zmiana okresu najmu zwykle wymaga ponownego dopełnienia formalności
               (oświadczenie notarialne najemcy o poddaniu się egzekucji, wskazanie lokalu do zamieszkania). Sprawdź to z notariuszem lub prawnikiem.
+              Jeśli najemca <b>nie zgadza się</b> na podwyżkę czynszu, użyj zakładki „Podwyżka czynszu”. Aneks wymaga zgody obu stron.
             </Note>
           </>
         )}
@@ -169,6 +182,42 @@ export default function LettersPage() {
             <Note>
               Wezwanie najlepiej wysłać <b>listem poleconym za potwierdzeniem odbioru</b> i zachować kopię oraz dowód nadania.
               Wypowiedzenie umowy z powodu zaległości jest skuteczne dopiero po takim pisemnym uprzedzeniu i upływie miesięcznego terminu.
+            </Note>
+          </>
+        )}
+
+        {kind === "podwyzka" && (
+          <>
+            <h4 className="font-display uppercase text-base pt-2">Nowy czynsz</h4>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Field label="Obecny czynsz (PLN)"><TextInput testid="raise-old" value={f.old_rent} onChange={set("old_rent")} placeholder="2500" /></Field>
+              <Field label="Nowy czynsz (PLN)"><TextInput required testid="raise-new" value={f.new_rent} onChange={set("new_rent")} placeholder="2700" /></Field>
+              <Field label="Obowiązuje od dnia">
+                <div className="flex gap-2">
+                  <TextInput required testid="raise-from" value={f.rent_from} onChange={set("rent_from")} placeholder="01.04.2027" />
+                  <button
+                    type="button"
+                    data-testid="raise-suggest-from"
+                    onClick={() => setF((prev) => ({ ...prev, rent_from: rentIncreaseFrom(prev.date) }))}
+                    className="shrink-0 border border-ink/30 rounded px-3 text-xs uppercase tracking-wider font-bold hover:border-ink transition-colors"
+                    title="Pierwszy dzień miesiąca po upływie 3 miesięcy od daty pisma"
+                  >
+                    Wstaw
+                  </button>
+                </div>
+              </Field>
+            </div>
+            <Field label="Przyczyna i kalkulacja podwyżki (zalecane)">
+              <textarea data-testid="raise-reason" rows={3} value={f.raise_reason} onChange={set("raise_reason")} className={AREA_CLASS} placeholder="np. wzrost kosztów utrzymania lokalu, dostosowanie do stawek rynkowych" />
+            </Field>
+            <Note>
+              <b>Zasady podwyżki czynszu w lokalu mieszkalnym:</b> wypowiedzenie dotychczasowej wysokości czynszu musi być <b>na piśmie</b>
+              (inaczej jest nieważne), z terminem <b>3 miesięcy</b> (lub dłuższym, jeśli tak stanowi umowa), na koniec miesiąca kalendarzowego.
+              Czynszu nie wolno podnosić <b>częściej niż co 6 miesięcy</b>, licząc od dnia, w którym poprzednia podwyżka zaczęła obowiązywać.
+              Podwyżka, po której czynsz roczny przekroczy 3% wartości odtworzeniowej lokalu, wymaga uzasadnienia. Na żądanie najemcy musisz
+              je przedstawić w ciągu 7 dni z kalkulacją. Najemca ma 2 miesiące na odmowę podwyżki (ze skutkiem rozwiązania najmu) albo na
+              zakwestionowanie jej w sądzie. Przycisk „Wstaw” podpowiada pierwszy dzień miesiąca po upływie 3 miesięcy od daty pisma,
+              ale liczy się dzień doręczenia. Wyślij pismo listem poleconym za potwierdzeniem odbioru.
             </Note>
           </>
         )}

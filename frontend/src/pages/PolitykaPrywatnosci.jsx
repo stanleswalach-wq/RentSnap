@@ -123,7 +123,8 @@ export default function PolitykaPrywatnosci() {
         <section className="space-y-3">
           <h2 className="font-semibold text-lg">7. Okres przechowywania i usunięcie konta</h2>
           <p>
-            Dane konta i lokali przechowujemy do czasu usunięcia konta. Konto możesz usunąć, wysyłając prośbę na adres
+            Dane konta i lokali przechowujemy do czasu usunięcia konta. Konto możesz usunąć samodzielnie w panelu
+            (zakładka „Konto i dane”), co usuwa dane natychmiast, a także pobrać swoje dane w pliku JSON. Możesz też wysłać prośbę na adres
             kontakt@lokumpdf.pl. Dane usuwamy niezwłocznie, nie później niż w ciągu 30 dni od otrzymania prośby, z zastrzeżeniem
             danych, które musimy zachować w związku z obowiązkami prawnymi lub dochodzeniem roszczeń.
           </p>
