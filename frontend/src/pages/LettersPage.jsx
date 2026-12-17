@@ -19,6 +19,7 @@ const AREA_CLASS = SELECT_CLASS;
 const INITIAL = {
   city: "", date: "", address: "", lease_date: "",
   landlord_name: "", landlord_address: "", tenant_name: "", tenant_address: "",
+  occasional: false,
   // aneks
   annex_no: "1", new_rent: "", rent_from: "", new_end_date: "", other_changes: "",
   // wezwanie
@@ -118,6 +119,7 @@ export default function LettersPage() {
       address: p.address || prev.address,
       tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
       tenant_address: p.tenant_address || prev.tenant_address,
+      occasional: p.lease_terms ? !!p.lease_terms.occasional : prev.occasional,
     }));
   };
 
@@ -165,6 +167,22 @@ export default function LettersPage() {
 
       <div className="bg-white border border-ink/10 rounded p-6 space-y-5">
         <PropertyPicker properties={properties} onPick={pickProperty} />
+        <label className="flex items-start gap-3 text-xs text-ink/70 cursor-pointer mt-3">
+          <input type="checkbox" data-testid="letters-occasional" checked={f.occasional} onChange={setBool("occasional")} className="mt-0.5" />
+          <span>Ten lokal jest wynajęty w trybie <b>najmu okazjonalnego</b> (przy najmie okazjonalnym obowiązują inne przepisy niż przy zwykłym).</span>
+        </label>
+        {f.occasional && kind === "podwyzka" && (
+          <div className="mt-3 text-xs text-red-900 bg-red-50 border border-red-300 rounded px-4 py-3 leading-relaxed" data-testid="occasional-raise-block">
+            W najmie okazjonalnym przepisy o wypowiedzeniu wysokości czynszu (art. 8a), na których opiera się to pismo, się nie stosują.
+            Zmianę czynszu ustal <b>aneksem</b> podpisanym przez obie strony (zakładka „Aneks do umowy”).
+          </div>
+        )}
+        {f.occasional && kind === "wypowiedzenie" && (
+          <div className="mt-3 text-xs text-ink/80 bg-amber-50 border border-amber-300 rounded px-4 py-3 leading-relaxed" data-testid="occasional-termination-note">
+            Przy najmie okazjonalnym wynajmujący może wypowiedzieć umowę tylko z przyczyn wskazanych w ustawie (art. 11 ust. 2 pkt 1–3). Gdy najem się zakończy,
+            a najemca nie wyprowadza się, użyj w zakładce „Pakiet dla notariusza” dokumentu „Żądanie opróżnienia lokalu”.
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Miejscowość"><TextInput required testid="letter-city" value={f.city} onChange={set("city")} placeholder="Warszawa" /></Field>
@@ -362,7 +380,7 @@ export default function LettersPage() {
         Pisma to szablony przygotowane na podstawie przepisów, nie porada prawna. W sprawach spornych lub o dużej kwocie skonsultuj treść z prawnikiem.
       </p>
 
-      <button type="submit" disabled={busy} data-testid="letter-generate-button" className="mt-6 inline-flex items-center gap-2 bg-accent text-white font-display uppercase tracking-wider text-base px-8 py-4 rounded hover:bg-accent-dark transition-colors disabled:opacity-50">
+      <button type="submit" disabled={busy || (kind === "podwyzka" && f.occasional)} data-testid="letter-generate-button" className="mt-6 inline-flex items-center gap-2 bg-accent text-white font-display uppercase tracking-wider text-base px-8 py-4 rounded hover:bg-accent-dark transition-colors disabled:opacity-50">
         <Mail size={18} /> {busy ? "Generowanie..." : "Generuj pismo PDF"}
       </button>
     </form>

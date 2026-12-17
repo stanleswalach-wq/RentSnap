@@ -39,7 +39,7 @@ export default function LeasePage() {
   const [occasional, setOccasional] = useState(false);
   const [f, setF] = useState({
     city: "", date: "", address: "", area: "", kw: "", furniture: "", appliances: "",
-    landlord_name: "", landlord_id: "", tenant_name: "", tenant_id: "",
+    landlord_name: "", landlord_id: "", landlord_address: "", tenant_name: "", tenant_id: "", tenant_address: "",
     rent_amount: "", deposit_amount: "", payment_day: "",
     start_date: "", end_date: "", alt_address: "", alt_owner: "",
     smoking_penalty: "1000", persons_count: "",
@@ -79,6 +79,7 @@ export default function LeasePage() {
       ...prev,
       landlord_name: prev.landlord_name || profile.name || "",
       landlord_id: prev.landlord_id || profile.id_number || "",
+      landlord_address: prev.landlord_address || profile.address || "",
       bank_account: prev.bank_account || profile.bank_account || "",
       city: prev.city || profile.city || "",
       date: prev.date || todayPl(),
@@ -99,6 +100,7 @@ export default function LeasePage() {
       furniture: p.furniture || prev.furniture,
       appliances: p.appliances || prev.appliances,
       tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
+      tenant_address: p.tenant_address || prev.tenant_address,
       rent_amount: hasValue(p.rent) ? p.rent : (t?.rent_amount || prev.rent_amount),
       deposit_amount: p.deposit || t?.deposit_amount || prev.deposit_amount,
       // Warunki poprzedniej umowy dla tego lokalu (bez dat, danych najemcy i podpisów)
@@ -264,6 +266,7 @@ export default function LeasePage() {
 
         <h4 className="font-display uppercase text-base pt-2">Dane Wynajmującego</h4>
         <Field label="Imię i nazwisko / Firma"><TextInput required testid="lease-landlord-name" value={f.landlord_name} onChange={set("landlord_name")} /></Field>
+        <Field label="Adres Wynajmującego (do doręczeń)"><TextInput testid="lease-landlord-address" value={f.landlord_address} onChange={set("landlord_address")} placeholder="ulica, kod, miejscowość" /></Field>
         <Field label="Identyfikator Wynajmującego">
           <TextInput testid="lease-landlord-id" value={f.landlord_id} onChange={set("landlord_id")} />
           <PresetChips options={ID_PRESETS} onPick={(v) => setF({ ...f, landlord_id: v })} />
@@ -271,6 +274,7 @@ export default function LeasePage() {
 
         <h4 className="font-display uppercase text-base pt-2">Dane Najemcy</h4>
         <Field label="Imię i nazwisko / Firma"><TextInput required testid="lease-tenant-name" value={f.tenant_name} onChange={set("tenant_name")} /></Field>
+        <Field label="Adres Najemcy (do doręczeń)"><TextInput testid="lease-tenant-address" value={f.tenant_address} onChange={set("tenant_address")} placeholder="gdy inny niż adres lokalu, np. adres po wyprowadzce" /></Field>
         <Field label="Identyfikator Najemcy">
           <TextInput testid="lease-tenant-id" value={f.tenant_id} onChange={set("tenant_id")} />
           <PresetChips options={ID_PRESETS} onPick={(v) => setF({ ...f, tenant_id: v })} />
@@ -351,6 +355,7 @@ export default function LeasePage() {
                 <li>Umowa musi być na <b>czas określony, maksymalnie 10 lat</b>, w formie pisemnej.</li>
                 <li>Najemca składa <b>oświadczenie notarialne</b> o poddaniu się egzekucji (akt notarialny).</li>
                 <li>Najemca wskazuje <b>lokal zastępczy</b> i dostarcza <b>zgodę jego właściciela</b> z podpisem poświadczonym notarialnie.</li>
+                <li><b>Kolejność:</b> najpierw wizyta u notariusza (akt i zgoda właściciela lokalu zastępczego), potem podpisanie umowy z załącznikami. Daty uzgodnij z notariuszem. Projekty dokumentów znajdziesz w zakładce „Pakiet dla notariusza”.</li>
                 <li>Musisz <b>zgłosić umowę do urzędu skarbowego w ciągu 14 dni od rozpoczęcia najmu</b>. Bez zgłoszenia tracisz korzyści najmu okazjonalnego.</li>
                 <li>Kaucja przy najmie okazjonalnym jest ograniczona (według źródeł do 6-krotności czynszu). Zweryfikuj to z prawnikiem lub notariuszem.</li>
               </ol>

@@ -631,8 +631,10 @@ class LeaseIn(BaseModel):
     appliances: str = ""
     landlord_name: str = ""
     landlord_id: str = ""
+    landlord_address: str = ""
     tenant_name: str = ""
     tenant_id: str = ""
+    tenant_address: str = ""
     rent_amount: str = ""
     deposit_amount: str = ""
     payment_day: str = ""
@@ -713,6 +715,7 @@ class LetterIn(BaseModel):
     rent_from: str = ""
     new_end_date: str = ""
     other_changes: str = ""
+    occasional: bool = False
     # wezwanie
     amount: str = ""
     title: str = ""
@@ -739,6 +742,11 @@ class LetterIn(BaseModel):
 async def letter_pdf(data: LetterIn, user: dict = Depends(get_verified_user)):
     if data.kind not in LETTER_KINDS:
         raise HTTPException(status_code=422, detail="Nieznany rodzaj pisma")
+    if data.kind == "podwyzka" and data.occasional:
+        raise HTTPException(
+            status_code=422,
+            detail="W najmie okazjonalnym przepisy o wypowiedzeniu wysokości czynszu (art. 8a) się nie stosują. Zmianę czynszu ustal aneksem podpisanym przez obie strony.",
+        )
     generator, filename = LETTER_KINDS[data.kind]
     payload = {}
     for k, v in data.model_dump().items():

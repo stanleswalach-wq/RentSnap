@@ -2,8 +2,32 @@
 import base64
 import io
 from reportlab.lib.utils import ImageReader
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pdf_utils import PDFDoc
+
+
+try:
+    from zoneinfo import ZoneInfo
+    _PL_TZ = ZoneInfo("Europe/Warsaw")
+except Exception:  # brak bazy stref czasowych w systemie
+    _PL_TZ = timezone(timedelta(hours=1))
+
+
+def _stamp_pl() -> str:
+    return datetime.now(_PL_TZ).strftime("%d.%m.%Y %H:%M")
+
+
+def _party(data, who):
+    """Strona umowy: imię i nazwisko, adres, identyfikator (to, co wpisano)."""
+    name = _v(data, f"{who}_name")
+    addr = (data.get(f"{who}_address") or "").strip()
+    ident = (data.get(f"{who}_id") or "").strip()
+    out = name
+    if addr:
+        out += f", adres: {addr}"
+    if ident:
+        out += f" ({ident})"
+    return out
 
 
 def _v(data, key, default="-"):
@@ -88,15 +112,16 @@ def generate_lease_pdf(data: dict) -> bytes:
     doc.paragraph(
         f"Zawarta w dniu {_v(data, 'date')} r. w miejscowości {_v(data, 'city')}, pomiędzy:"
     )
-    doc.paragraph(f"1. Wynajmującym: {_v(data, 'landlord_name')} ({_v(data, 'landlord_id')}), zwanym dalej \u201eWynajmującym\u201d,")
+    doc.paragraph(f"1. Wynajmującym: {_party(data, 'landlord')}, zwanym dalej \u201eWynajmującym\u201d,")
     doc.paragraph("a")
-    doc.paragraph(f"2. Najemcą: {_v(data, 'tenant_name')} ({_v(data, 'tenant_id')}), zwanym dalej \u201eNajemcą\u201d.")
+    doc.paragraph(f"2. Najemcą: {_party(data, 'tenant')}, zwanym dalej \u201eNajemcą\u201d.")
     doc.spacer(2)
 
     counter = [0]
 
     def section(name):
         counter[0] += 1
+        doc.ensure_space(60 * 2.835)  # tytuł paragrafu nie zostaje sam na dole strony
         doc.section(f"\u00a7 {counter[0]}. {name}")
 
     section("PRZEDMIOT NAJMU")
@@ -170,11 +195,12 @@ def generate_lease_pdf(data: dict) -> bytes:
         section("NAJEM OKAZJONALNY I OŚWIADCZENIE O EGZEKUCJI")
         doc.paragraph(
             "1. Niniejsza umowa jest umową najmu okazjonalnego lokalu w rozumieniu Ustawy o ochronie praw lokatorów.\n"
-            "2. Najemca dołączył do niniejszej umowy oświadczenie w formie aktu notarialnego, w którym poddał się "
-            "egzekucji i zobowiązał się do opróżnienia i wydania lokalu w terminie wskazanym w żądaniu Wynajmującego.\n"
+            "2. Do niniejszej umowy załączono jako jej integralne części: (a) oświadczenie Najemcy w formie aktu notarialnego, "
+            "w którym poddał się egzekucji i zobowiązał się do opróżnienia i wydania lokalu w terminie wskazanym w żądaniu "
+            "Wynajmującego; (b) wskazanie lokalu zastępczego; (c) oświadczenie właściciela (lub osoby z tytułem prawnym do) lokalu "
+            "zastępczego o wyrażeniu zgody na zamieszkanie Najemcy i osób z nim zamieszkujących, z podpisem poświadczonym notarialnie.\n"
             f"3. Jako lokal zastępczy na wypadek egzekucji Najemca wskazał adres: {_v(data, 'alt_address')}, "
-            f"którego właścicielem jest {_v(data, 'alt_owner')}. Najemca dołączył oświadczenie właściciela tego lokalu "
-            "o wyrażeniu zgody na zamieszkanie Najemcy i osób z nim zamieszkujących, z podpisem poświadczonym notarialnie.\n"
+            f"którego właścicielem (lub osobą z tytułem prawnym) jest {_v(data, 'alt_owner')}.\n"
             "4. Wynajmujący zgłosi zawarcie umowy właściwemu naczelnikowi urzędu skarbowego w terminie 14 dni "
             "od dnia rozpoczęcia najmu."
         )
@@ -320,50 +346,66 @@ def generate_deposit_pdf(data: dict) -> bytes:
     return doc.save()
 
 
+def _meter(label, val, num, unit):
+    v = (val or "").strip() if isinstance(val, str) else ""
+    n = (num or "").strip() if isinstance(num, str) else ""
+    shown = f"{v} {unit}" if v else "nie podano"
+    return f"{label}: stan: {shown} (nr licznika: {n or 'nie podano'})"
+
+
 def generate_protocol_pdf(data: dict) -> bytes:
     doc = PDFDoc("PROTOKÓŁ ZDAWCZO-ODBIORCZY LOKALU")
     doc.heading("PROTOKÓŁ ZDAWCZO-ODBIORCZY LOKALU")
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    stamp = _stamp_pl()
+
+    def party(name_key, id_key):
+        name = _v(data, name_key)
+        ident = (data.get(id_key) or "").strip()
+        return f"{name} ({ident})" if ident else name
 
     doc.section("1. DANE FORMALNE I NIERUCHOMOŚĆ")
-    doc.paragraph(f"Miejscowość: {_v(data, 'city')}  |  Data: {_v(data, 'date')}")
-    doc.paragraph(f"Podstawa przekazania: {_v(data, 'contract_ref')}")
+    doc.paragraph(f"Miejscowość: {_v(data, 'city')}  |  Data sporządzenia protokołu: {_v(data, 'date')}")
+    if _is_set(data, "contract_ref"):
+        doc.paragraph(f"Podstawa przekazania: {_v(data, 'contract_ref')}")
     doc.paragraph(f"Adres lokalu: {_v(data, 'address')}")
-    doc.paragraph(f"Metraż: {_v(data, 'area')} m\u00b2  |  Liczba pokoi: {_v(data, 'rooms')}")
-    doc.paragraph(f"Przekazujący: {_v(data, 'landlord_name')} ({_v(data, 'landlord_id')})")
-    doc.paragraph(f"Przejmujący: {_v(data, 'tenant_name')} ({_v(data, 'tenant_id')})")
+    area = (data.get("area") or "").strip()
+    doc.paragraph(f"Metraż: {area + ' m\u00b2' if area else 'nie podano'}  |  Liczba pokoi: {_v(data, 'rooms', 'nie podano')}")
+    doc.paragraph(f"Przekazujący: {party('landlord_name', 'landlord_id')}")
+    doc.paragraph(f"Przejmujący: {party('tenant_name', 'tenant_id')}")
 
     doc.section("2. STANY LICZNIKÓW MEDIÓW")
-    doc.bullet(f"Energia el.: Stan {_v(data, 'elec_val')} kWh (Nr licznika: {_v(data, 'elec_num')})")
-    doc.bullet(f"Woda zimna: Stan {_v(data, 'water_cold_val')} m\u00b3 (Nr licznika: {_v(data, 'water_cold_num')})")
-    doc.bullet(f"Woda ciepła: Stan {_v(data, 'water_hot_val')} m\u00b3 (Nr licznika: {_v(data, 'water_hot_num')})")
-    doc.bullet(f"Gaz: Stan {_v(data, 'gas_val')} m\u00b3 (Nr licznika: {_v(data, 'gas_num')})")
-    doc.bullet(f"Ogrzewanie: Stan {_v(data, 'heating_val')}")
+    doc.bullet(_meter("Energia el.", data.get("elec_val"), data.get("elec_num"), "kWh"))
+    doc.bullet(_meter("Woda zimna", data.get("water_cold_val"), data.get("water_cold_num"), "m\u00b3"))
+    doc.bullet(_meter("Woda ciepła", data.get("water_hot_val"), data.get("water_hot_num"), "m\u00b3"))
+    doc.bullet(_meter("Gaz", data.get("gas_val"), data.get("gas_num"), "m\u00b3"))
+    doc.bullet(f"Ogrzewanie: stan: {_v(data, 'heating_val', 'nie podano')}")
 
     doc.section("3. STAN TECHNICZNY LOKALU")
-    doc.paragraph(f"Ściany i sufity: {_v(data, 'walls')}")
-    doc.paragraph(f"Podłogi: {_v(data, 'floors')}")
-    doc.paragraph(f"Okna i drzwi: {_v(data, 'doors_windows')}")
-    doc.paragraph(f"Instalacje: {_v(data, 'installations')}")
+    doc.paragraph(f"Ściany i sufity: {_v(data, 'walls', 'nie opisano')}")
+    doc.paragraph(f"Podłogi: {_v(data, 'floors', 'nie opisano')}")
+    doc.paragraph(f"Okna i drzwi: {_v(data, 'doors_windows', 'nie opisano')}")
+    doc.paragraph(f"Instalacje: {_v(data, 'installations', 'nie opisano')}")
     defects = _v(data, "defects", "")
-    doc.paragraph(f"Wykaz usterek: {defects if defects.strip() not in ('', '-') else 'Brak'}")
+    doc.paragraph(f"Wykaz usterek: {defects if defects.strip() not in ('', '-') else 'nie wskazano usterek'}")
 
     doc.section("4. WYPOSAŻENIE I KLUCZE")
-    doc.paragraph(f"Meble / Wyposażenie: {_v(data, 'furniture')}")
-    doc.paragraph(f"Sprzęt AGD/RTV: {_v(data, 'appliances')}")
-    doc.paragraph(f"Liczba kompletów kluczy: {_v(data, 'keys_count')}")
-    doc.paragraph(f"Liczba pilotów: {_v(data, 'remotes_count')}")
-    doc.paragraph(f"Kody dostępu: {_v(data, 'access_codes')}")
+    doc.paragraph(f"Meble / Wyposażenie: {_v(data, 'furniture', 'nie opisano')}")
+    doc.paragraph(f"Sprzęt AGD/RTV: {_v(data, 'appliances', 'nie opisano')}")
+    doc.paragraph(f"Liczba kompletów kluczy: {_v(data, 'keys_count', 'nie podano')}")
+    doc.paragraph(f"Liczba pilotów: {_v(data, 'remotes_count', 'nie podano')}")
+    doc.paragraph(f"Kody dostępu: {_v(data, 'access_codes', 'nie podano')}")
 
     doc.photo_grid(data.get("photos") or [])
 
     doc.spacer(2)
     doc.paragraph(
-        f"Oświadczenie: Strony potwierdzają, że stan lokalu oraz odczyty liczników zgadzają się ze stanem "
-        f"faktycznym. Protokół sporządzono cyfrowo w aplikacji LOKUM.PDF w dniu {stamp}.",
+        "Oświadczenie: Strony potwierdzają, że powyższy opis stanu lokalu i odczyty liczników zgadzają się ze stanem faktycznym "
+        "w dniu sporządzenia protokołu. Pola oznaczone jako \u201enie opisano\u201d, \u201enie podano\u201d lub \u201enie wskazano\u201d "
+        "nie były przedmiotem ustaleń Stron.",
         size=8,
     )
-    
+    doc.paragraph(f"Plik PDF wygenerowano w aplikacji LOKUM.PDF dnia {stamp} (czas polski). Wiążąca jest data sporządzenia protokołu podana wyżej.", size=7)
+
     _draw_signatures(doc, data, "Podpis przekazującego", "Podpis przejmującego")
     return doc.save()
 
@@ -390,18 +432,19 @@ def generate_utilities_pdf(data: dict) -> bytes:
         cost = usage * rate
         total += cost
         
+        _c = lambda x: str(x).replace(".", ",")
         doc.paragraph(
-            f"• {label}: Stan początkowy: {start:g} {unit} | Stan końcowy: {end:g} {unit} | "
-            f"Zużycie: {usage:g} {unit} | Cena: {rate:g} PLN/{unit} | Koszt: <b>{cost:.2f} PLN</b>"
+            f"• {label}: Stan początkowy: {_c(format(start, 'g'))} {unit} | Stan końcowy: {_c(format(end, 'g'))} {unit} | "
+            f"Zużycie: {_c(format(usage, 'g'))} {unit} | Cena: {_c(format(rate, 'g'))} PLN/{unit} | Koszt: <b>{_c(f'{cost:.2f}')} PLN</b>"
         )
 
     doc.spacer(3)
     doc.section("2. PODSUMOWANIE ROZLICZENIA")
     doc.paragraph(f"Oświadczenie: Strony potwierdzają prawidłowość powyższych odczytów liczników oraz kosztów zużycia mediów. Rozliczenie sporządzono cyfrowo w aplikacji LOKUM.PDF.")
     doc.spacer(2)
-    doc.paragraph(f"SUMA DO ZAPŁATY: {total:.2f} PLN", size=8)
+    doc.paragraph(f"SUMA DO ZAPŁATY: {f'{total:.2f}'.replace('.', ',')} PLN", size=11, bold=True)
 
-    _draw_signatures(doc, data, "Podpis przekazującego", "Podpis przejmującego")
+    _draw_signatures(doc, data, "Podpis wynajmującego", "Podpis najemcy")
     return doc.save()
 
 # ---------------------------------------------------------------------------
@@ -853,23 +896,24 @@ def generate_notary_pack_pdf(data: dict) -> bytes:
     doc.bullet("Umowa i jej zmiany wymagają formy pisemnej pod rygorem nieważności.")
     doc.bullet("Kaucja nie może przekraczać sześciokrotności miesięcznego czynszu.")
 
-    doc.section("2. Przed wizytą u notariusza")
-    doc.bullet("Podpisz umowę najmu okazjonalnego (w aplikacji: Umowa najmu, zaznacz „najem okazjonalny”).")
-    doc.bullet("Ustal z najemcą termin wizyty. Najemca składa oświadczenie osobiście, w formie aktu notarialnego.")
-    doc.bullet("Najemca zabiera dokument tożsamości, dane lokalu zastępczego i dane jego właściciela.")
-    doc.bullet("Właściciel (albo osoba z tytułem prawnym do) lokalu zastępczego składa oświadczenie o zgodzie na zamieszkanie najemcy. "
-               "Możesz jako wynajmujący zażądać, aby jego podpis był poświadczony notarialnie. Warto to zrobić.")
-    doc.bullet("Zapytaj kancelarię o wynagrodzenie za akt (jest ustawowo ograniczone) i ustal z najemcą, kto je ponosi.")
-    doc.bullet("Zadzwoń do kancelarii przed wizytą i zapytaj, czy wolą swój wzór. Oświadczenie najemcy notariusz sporządza jako akt w swojej formie "
-               "(nasz projekt to ściąga), a zgodę właściciela lokalu zastępczego możesz podpisać na tym wydruku z notarialnym poświadczeniem podpisu.")
-
-    doc.section("3. Po wizycie")
-    doc.bullet("Odbierz wypis aktu notarialnego z oświadczeniem najemcy i dołącz do umowy: wskazanie lokalu zastępczego oraz zgodę jego właściciela.")
+    doc.section("2. Kolejność kroków")
+    doc.bullet("Uzgodnij z najemcą treść umowy i datę jej zawarcia. Wpisz tę datę w projekcie oświadczenia najemcy.")
+    doc.bullet("Najemca składa u notariusza oświadczenie w formie aktu notarialnego. Wskazuje lokal zastępczy, a jego właściciel "
+               "(albo osoba z tytułem prawnym do lokalu) składa oświadczenie o zgodzie na zamieszkanie najemcy.")
+    doc.bullet("Podpisz umowę najmu okazjonalnego i dołącz do niej: wypis aktu notarialnego, wskazanie lokalu zastępczego oraz zgodę jego właściciela. "
+               "Kolejność i daty (akt przed umową albo tego samego dnia) uzgodnij z notariuszem.")
     doc.bullet("Wydaj lokal najemcy i spisz protokół zdawczo-odbiorczy.")
     doc.bullet("W ciągu 14 dni od rozpoczęcia najmu zgłoś zawarcie umowy najmu okazjonalnego w urzędzie skarbowym. "
                "Termin liczy się od faktycznego rozpoczęcia najmu, a nie od daty podpisania umowy. "
                "Aktualny formularz i sposób złożenia sprawdź na podatki.gov.pl lub w urzędzie.")
     doc.bullet("Włącz w aplikacji przypomnienie e-mail o tym terminie (zakładka Przypomnienia).")
+
+    doc.section("3. Przed wizytą: co zabrać i o co zapytać")
+    doc.bullet("Najemca zabiera dokument tożsamości, dane lokalu zastępczego i dane jego właściciela.")
+    doc.bullet("Właściciel lokalu zastępczego składa oświadczenie o zgodzie. Możesz jako wynajmujący zażądać, aby jego podpis był poświadczony notarialnie. Warto to zrobić.")
+    doc.bullet("Zadzwoń do kancelarii przed wizytą i zapytaj, czy wolą swój wzór. Oświadczenie najemcy notariusz sporządza jako akt w swojej formie "
+               "(nasz projekt to ściąga), a zgodę właściciela lokalu zastępczego możesz podpisać na tym wydruku z notarialnym poświadczeniem podpisu.")
+    doc.bullet("Zapytaj kancelarię o wynagrodzenie za akt (jest ustawowo ograniczone) i ustal z najemcą, kto je ponosi.")
 
     doc.section("4. Gdy najem się skończy, a najemca nie wyprowadza się")
     doc.paragraph(
@@ -891,8 +935,8 @@ def generate_notary_pack_pdf(data: dict) -> bytes:
         f"zamieszkały/a: {_fill(data, 'tenant_address')}, działając dobrowolnie, oświadczam, co następuje:"
     )
     doc.paragraph(
-        f"1. W dniu {_fill(data, 'lease_date')} zawarłem/am z wynajmującym: {_fill(data, 'landlord_name')}, umowę najmu okazjonalnego lokalu mieszkalnego "
-        f"położonego pod adresem: {address}, na czas oznaczony od {_fill(data, 'start_date')} do {_fill(data, 'end_date')}."
+        f"1. W związku z zawarciem w dniu {_fill(data, 'lease_date')} z wynajmującym: {_fill(data, 'landlord_name')}, umowy najmu okazjonalnego "
+        f"lokalu mieszkalnego położonego pod adresem: {address}, na czas oznaczony od {_fill(data, 'start_date')} do {_fill(data, 'end_date')}."
     )
     doc.paragraph(
         "2. Poddaję się egzekucji i zobowiązuję się do opróżnienia i wydania wyżej wskazanego lokalu, używanego na podstawie umowy "
