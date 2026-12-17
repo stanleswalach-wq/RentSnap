@@ -13,6 +13,7 @@ import UtilitiesPage from "@/pages/UtilitiesPage";
 import LettersPage from "@/pages/LettersPage";
 import AccountPage from "@/pages/AccountPage";
 import RemindersPage from "@/pages/RemindersPage";
+import NotaryPackPage from "@/pages/NotaryPackPage";
 import DepositSettlementPage from "@/pages/DepositSettlementPage";
 import ForgotPassword from "@/pages/ForgotPassword";
 import ResetPassword from "@/pages/ResetPassword";
@@ -61,6 +62,7 @@ function App() {
               <Route path="rozliczenie-kaucji" element={<DepositSettlementPage />} />
               <Route path="media" element={<UtilitiesPage />} />
               <Route path="pisma" element={<LettersPage />} />
+              <Route path="najem-okazjonalny" element={<NotaryPackPage />} />
               <Route path="przypomnienia" element={<RemindersPage />} />
               <Route path="konto" element={<AccountPage />} />
             </Route>

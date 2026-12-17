@@ -816,3 +816,170 @@ def generate_deposit_settlement_pdf(data: dict) -> bytes:
         data.get("landlord_signature"), data.get("tenant_signature"),
     )
     return doc.save()
+
+
+# ---------------- Najem okazjonalny: pakiet dla notariusza ----------------
+
+def _fill(data, key, dots="……………………………"):
+    """Wartość z formularza albo wykropkowane miejsce do ręcznego uzupełnienia."""
+    val = data.get(key)
+    if val is None or str(val).strip() == "":
+        return dots
+    return str(val).strip()
+
+
+def _page_break(doc):
+    doc.ensure_space(100000)  # wymusza nową stronę (stopka + showPage w PDFDoc)
+
+
+def generate_notary_pack_pdf(data: dict) -> bytes:
+    doc = PDFDoc("NAJEM OKAZJONALNY - PAKIET DLA NOTARIUSZA")
+    address = _fill(data, "address")
+
+    # --- Strona 1: lista kontrolna ---
+    doc.heading("NAJEM OKAZJONALNY: LISTA KROKÓW I PAKIET DLA NOTARIUSZA")
+    doc.paragraph(
+        "Pakiet zawiera: (1) listę kontrolną, (2) projekt treści oświadczenia najemcy do aktu notarialnego, "
+        "(3) wskazanie lokalu zastępczego, (4) oświadczenie właściciela lokalu zastępczego. "
+        "To projekty pomocnicze. Akt notarialny sporządza notariusz w swojej formie, dlatego treść przed wizytą "
+        "warto uzgodnić z kancelarią.",
+        size=9,
+    )
+    doc.spacer(2)
+
+    doc.section("1. Czy najem okazjonalny jest dla Ciebie?")
+    doc.bullet("Wynajmujący jest osobą fizyczną, która nie prowadzi działalności gospodarczej w zakresie wynajmowania lokali.")
+    doc.bullet("Lokal służy do zaspokajania potrzeb mieszkaniowych, a umowa jest zawarta na czas oznaczony, nie dłuższy niż 10 lat.")
+    doc.bullet("Umowa i jej zmiany wymagają formy pisemnej pod rygorem nieważności.")
+    doc.bullet("Kaucja nie może przekraczać sześciokrotności miesięcznego czynszu.")
+
+    doc.section("2. Przed wizytą u notariusza")
+    doc.bullet("Podpisz umowę najmu okazjonalnego (w aplikacji: Umowa najmu, zaznacz „najem okazjonalny”).")
+    doc.bullet("Ustal z najemcą termin wizyty. Najemca składa oświadczenie osobiście, w formie aktu notarialnego.")
+    doc.bullet("Najemca zabiera dokument tożsamości, dane lokalu zastępczego i dane jego właściciela.")
+    doc.bullet("Właściciel (albo osoba z tytułem prawnym do) lokalu zastępczego składa oświadczenie o zgodzie na zamieszkanie najemcy. "
+               "Możesz jako wynajmujący zażądać, aby jego podpis był poświadczony notarialnie. Warto to zrobić.")
+    doc.bullet("Zapytaj kancelarię o wynagrodzenie za akt (jest ustawowo ograniczone) i ustal z najemcą, kto je ponosi.")
+    doc.bullet("Zadzwoń do kancelarii przed wizytą i zapytaj, czy wolą swój wzór. Oświadczenie najemcy notariusz sporządza jako akt w swojej formie "
+               "(nasz projekt to ściąga), a zgodę właściciela lokalu zastępczego możesz podpisać na tym wydruku z notarialnym poświadczeniem podpisu.")
+
+    doc.section("3. Po wizycie")
+    doc.bullet("Odbierz wypis aktu notarialnego z oświadczeniem najemcy i dołącz do umowy: wskazanie lokalu zastępczego oraz zgodę jego właściciela.")
+    doc.bullet("Wydaj lokal najemcy i spisz protokół zdawczo-odbiorczy.")
+    doc.bullet("W ciągu 14 dni od rozpoczęcia najmu zgłoś zawarcie umowy najmu okazjonalnego w urzędzie skarbowym. "
+               "Termin liczy się od faktycznego rozpoczęcia najmu, a nie od daty podpisania umowy. "
+               "Aktualny formularz i sposób złożenia sprawdź na podatki.gov.pl lub w urzędzie.")
+    doc.bullet("Włącz w aplikacji przypomnienie e-mail o tym terminie (zakładka Przypomnienia).")
+
+    doc.section("4. Gdy najem się skończy, a najemca nie wyprowadza się")
+    doc.paragraph(
+        "Wygenerujesz w aplikacji „Żądanie opróżnienia lokalu” (zakładka Pakiet dla notariusza). Żądanie musi mieć formę pisemną "
+        "z urzędowo poświadczonym podpisem wynajmującego i termin nie krótszy niż 7 dni od doręczenia. "
+        "Po bezskutecznym upływie terminu wynajmujący składa do sądu wniosek o nadanie klauzuli wykonalności aktowi notarialnemu, "
+        "dołączając m.in. żądanie z dowodem doręczenia lub wysłania listem poleconym oraz dokument potwierdzający tytuł prawny do lokalu. "
+        "Szczegóły i terminy ustalaj z prawnikiem lub kancelarią notarialną.",
+        size=9,
+    )
+
+    # --- Oświadczenie najemcy ---
+    _page_break(doc)
+    doc.heading("OŚWIADCZENIE NAJEMCY")
+    doc.paragraph("Projekt treści do aktu notarialnego (art. 19a ust. 2 ustawy o ochronie praw lokatorów)", size=9)
+    doc.spacer(2)
+    doc.paragraph(
+        f"Ja, {_fill(data, 'tenant_name')}, legitymujący/a się dokumentem tożsamości: {_fill(data, 'tenant_id')}, "
+        f"zamieszkały/a: {_fill(data, 'tenant_address')}, działając dobrowolnie, oświadczam, co następuje:"
+    )
+    doc.paragraph(
+        f"1. W dniu {_fill(data, 'lease_date')} zawarłem/am z wynajmującym: {_fill(data, 'landlord_name')}, umowę najmu okazjonalnego lokalu mieszkalnego "
+        f"położonego pod adresem: {address}, na czas oznaczony od {_fill(data, 'start_date')} do {_fill(data, 'end_date')}."
+    )
+    doc.paragraph(
+        "2. Poddaję się egzekucji i zobowiązuję się do opróżnienia i wydania wyżej wskazanego lokalu, używanego na podstawie umowy "
+        "najmu okazjonalnego, w terminie wskazanym w żądaniu wynajmującego, o którym mowa w art. 19d ustawy z dnia 21 czerwca 2001 r. "
+        "o ochronie praw lokatorów, mieszkaniowym zasobie gminy i o zmianie Kodeksu cywilnego (termin ten nie może być krótszy niż 7 dni "
+        "od dnia doręczenia żądania)."
+    )
+    doc.paragraph(
+        f"3. Obowiązek opróżnienia lokalu dotyczy mnie oraz osób zamieszkujących ze mną: {_fill(data, 'persons', '(brak innych osób)')}."
+    )
+    doc.paragraph(
+        f"4. Wskazuję lokal, w którym będę mógł zamieszkać w przypadku wykonania egzekucji obowiązku opróżnienia lokalu: {_fill(data, 'alt_address')}. "
+        "Zgodę właściciela (osoby posiadającej tytuł prawny do tego lokalu) na moje zamieszkanie, wraz z osobami ze mną zamieszkującymi, załączam."
+    )
+    doc.spacer(4)
+    doc.paragraph(f"{_fill(data, 'city', '……………………')}, dnia {_fill(data, 'date', '……………………')}", size=9)
+    doc.signature_block("Podpis najemcy (przed notariuszem)", "Notariusz")
+
+    # --- Wskazanie lokalu zastępczego + zgoda właściciela ---
+    _page_break(doc)
+    doc.heading("WSKAZANIE LOKALU ZASTĘPCZEGO")
+    doc.spacer(2)
+    doc.paragraph(
+        f"Ja, {_fill(data, 'tenant_name')}, najemca lokalu przy {address}, wskazuję lokal, w którym będę mógł zamieszkać "
+        f"w przypadku wykonania egzekucji obowiązku opróżnienia lokalu:"
+    )
+    doc.paragraph(f"Adres lokalu zastępczego: {_fill(data, 'alt_address')}", bold=True)
+    doc.paragraph(f"Właściciel lub osoba z tytułem prawnym: {_fill(data, 'alt_owner_name')}")
+    doc.spacer(4)
+    doc.signature_block("Podpis najemcy", "Data")
+
+    _page_break(doc)
+    doc.heading("OŚWIADCZENIE WŁAŚCICIELA LOKALU ZASTĘPCZEGO")
+    doc.paragraph("o zgodzie na zamieszkanie najemcy (art. 19a ust. 2 ustawy o ochronie praw lokatorów)", size=9)
+    doc.spacer(2)
+    doc.paragraph(
+        f"Ja, {_fill(data, 'alt_owner_name')}, legitymujący/a się dokumentem tożsamości: {_fill(data, 'alt_owner_id')}, "
+        f"zamieszkały/a: {_fill(data, 'alt_owner_address')}, jako {_fill(data, 'alt_owner_title', 'właściciel / osoba posiadająca tytuł prawny')} "
+        f"lokalu położonego pod adresem: {_fill(data, 'alt_address')}, oświadczam, że wyrażam zgodę na zamieszkanie w tym lokalu "
+        f"najemcy: {_fill(data, 'tenant_name')}, oraz osób z nim/nią zamieszkujących, w przypadku wykonania egzekucji obowiązku opróżnienia "
+        f"przez najemcę lokalu położonego pod adresem: {address}."
+    )
+    doc.spacer(4)
+    doc.paragraph(f"{_fill(data, 'city', '……………………')}, dnia {_fill(data, 'date', '……………………')}", size=9)
+    doc.signature_block("Podpis właściciela lokalu zastępczego", "Miejsce na notarialne poświadczenie podpisu")
+    return doc.save()
+
+
+def generate_vacate_demand_pdf(data: dict) -> bytes:
+    try:
+        days = max(7, int(str(data.get("days") or "7").strip()))
+    except ValueError:
+        days = 7
+    expired = (data.get("basis") or "expired") == "expired"
+    doc = PDFDoc("ŻĄDANIE OPRÓŻNIENIA LOKALU")
+    _letter_header(
+        doc, data,
+        "Wynajmujący (właściciel lokalu)", _v(data, "landlord_name", ""), _v(data, "landlord_address", ""),
+        "Najemca", _v(data, "tenant_name", ""), _v(data, "tenant_address", "") if _is_set(data, "tenant_address") else _v(data, "address", ""),
+    )
+    doc.heading("ŻĄDANIE OPRÓŻNIENIA I WYDANIA LOKALU")
+    doc.paragraph("na podstawie art. 19d ustawy o ochronie praw lokatorów, mieszkaniowym zasobie gminy i o zmianie Kodeksu cywilnego", size=9)
+    doc.spacer(2)
+    if expired:
+        basis = f"umowa najmu okazjonalnego lokalu zawarta w dniu {_v(data, 'lease_date')} wygasła z dniem {_v(data, 'end_date')}"
+    else:
+        basis = f"umowa najmu okazjonalnego lokalu zawarta w dniu {_v(data, 'lease_date')} została rozwiązana z dniem {_v(data, 'end_date')}"
+    doc.paragraph(
+        f"Wskazuję, że {basis}. Dotyczy ona lokalu mieszkalnego położonego pod adresem: {_v(data, 'address')}."
+    )
+    doc.paragraph(
+        f"Wzywam Pana/Panią oraz osoby z Panem/Panią zamieszkujące do opróżnienia i wydania lokalu w terminie "
+        f"{days} dni od dnia doręczenia niniejszego żądania."
+    )
+    doc.paragraph(
+        "Informuję, że w razie bezskutecznego upływu tego terminu złożę do sądu wniosek o nadanie klauzuli wykonalności aktowi notarialnemu, "
+        "w którym poddał/a się Pan/Pani egzekucji i zobowiązał/a do opróżnienia i wydania lokalu, a następnie wszcząć egzekucję, "
+        "w tym do lokalu wskazanego przez Pana/Panią w oświadczeniu jako lokal, w którym będzie mógł/mogła Pan/Pani zamieszkać."
+    )
+    doc.spacer(8)
+    doc.signature_block("Podpis wynajmującego", "Miejsce na urzędowe poświadczenie podpisu")
+    doc.spacer(2)
+    doc.paragraph(
+        "Wskazówki: podpis wynajmującego pod żądaniem musi być urzędowo poświadczony (np. u notariusza). "
+        "Żądanie doręcz najemcy za pokwitowaniem albo wyślij listem poleconym i zachowaj dowód doręczenia lub nadania. "
+        "Do wniosku o klauzulę wykonalności dołącza się m.in. to żądanie z dowodem doręczenia oraz dokument potwierdzający tytuł prawny do lokalu. "
+        "Przed wysłaniem skonsultuj treść z prawnikiem.",
+        size=8,
+    )
+    return doc.save()

@@ -38,6 +38,8 @@ from pdf_documents import (
     generate_rent_increase_pdf,
     generate_termination_pdf,
     generate_utilities_pdf,
+    generate_notary_pack_pdf,
+    generate_vacate_demand_pdf,
 )
 
 # Zmienne globalne na klienta i bazę danych
@@ -746,6 +748,50 @@ async def letter_pdf(data: LetterIn, user: dict = Depends(get_verified_user)):
         payload[k] = v
     pdf = generator(payload)
     return pdf_response(pdf, filename)
+
+class NotaryPackIn(BaseModel):
+    city: str = ""
+    date: str = ""
+    address: str = ""
+    lease_date: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    landlord_name: str = ""
+    tenant_name: str = ""
+    tenant_id: str = ""
+    tenant_address: str = ""
+    persons: str = ""
+    alt_address: str = ""
+    alt_owner_name: str = ""
+    alt_owner_id: str = ""
+    alt_owner_address: str = ""
+    alt_owner_title: str = ""
+
+def _cap_strings(d: dict, limit: int = 2000) -> dict:
+    return {k: (v[:limit] if isinstance(v, str) else v) for k, v in d.items()}
+
+@api_router.post("/documents/notary-pack")
+async def notary_pack_pdf(data: NotaryPackIn, user: dict = Depends(get_verified_user)):
+    pdf = generate_notary_pack_pdf(_cap_strings(data.model_dump()))
+    return pdf_response(pdf, "najem-okazjonalny-pakiet-notarialny.pdf")
+
+class VacateDemandIn(BaseModel):
+    city: str = ""
+    date: str = ""
+    address: str = ""
+    lease_date: str = ""
+    end_date: str = ""
+    basis: str = "expired"
+    days: str = "7"
+    landlord_name: str = ""
+    landlord_address: str = ""
+    tenant_name: str = ""
+    tenant_address: str = ""
+
+@api_router.post("/documents/vacate-demand")
+async def vacate_demand_pdf(data: VacateDemandIn, user: dict = Depends(get_verified_user)):
+    pdf = generate_vacate_demand_pdf(_cap_strings(data.model_dump()))
+    return pdf_response(pdf, "zadanie-oproznienia-lokalu.pdf")
 
 class DepositIn(BaseModel):
     city: str = ""
