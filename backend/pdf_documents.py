@@ -291,6 +291,21 @@ def generate_lease_pdf(data: dict) -> bytes:
         )
         i += 1
 
+    if clauses.get("late_interest", True):
+        doc.paragraph(
+            f"{i}. W razie opóźnienia w zapłacie czynszu lub innych należności wynikających z umowy Najemca zapłaci Wynajmującemu "
+            "odsetki ustawowe za opóźnienie, liczone od dnia następującego po upływie terminu płatności do dnia zapłaty."
+        )
+        i += 1
+    if clauses.get("holdover_compensation", True):
+        doc.paragraph(
+            f"{i}. Jeżeli po rozwiązaniu lub wygaśnięciu umowy Najemca nie opróżni i nie wyda lokalu w terminie, zapłaci Wynajmującemu "
+            "za czas zajmowania lokalu bez tytułu prawnego miesięczne odszkodowanie w wysokości dotychczasowego czynszu oraz opłat "
+            "za używanie lokalu (za niepełny miesiąc proporcjonalnie do liczby dni). Nie wyłącza to prawa Wynajmującego do dochodzenia "
+            "odszkodowania uzupełniającego, jeżeli poniesiona szkoda jest wyższa."
+        )
+        i += 1
+
     # Automatyczne dodawanie własnych klauzul i pomijanie usuniętych
     custom_texts = data.get("custom_texts", {}) or {}
     for clause_key, is_active in clauses.items():

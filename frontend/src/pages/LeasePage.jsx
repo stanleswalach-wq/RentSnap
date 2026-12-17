@@ -27,6 +27,8 @@ const DEFAULT_CLAUSES = [
   { key: "inspection_access", label: "Prawo do przeglądu lokalu po uzgodnieniu terminu", hint: "Wizyty kontrolne tylko po uzgodnieniu terminu. Chroni prywatność najemcy i zmniejsza ryzyko sporu." },
   { key: "max_persons", label: "Limit liczby osób mieszkających w lokalu", hint: "Zamieszkanie dodatkowych osób wymaga Twojej pisemnej zgody. Wpisz poniżej dozwoloną liczbę osób." },
   { key: "minor_repairs", label: "Drobne naprawy i bieżąca konserwacja po stronie najemcy", hint: "Najemca pokrywa drobne naprawy wynikające z używania lokalu (żarówki, uszczelki, baterie). Awarie i remonty pokrywasz Ty, chyba że to wina najemcy." },
+  { key: "late_interest", label: "Odsetki ustawowe za opóźnienie w płatnościach", hint: "Odsetki ustawowe za opóźnienie należą Ci się także bez tego zapisu, ale klauzula wyjaśnia to najemcy i ułatwia ich dochodzenie." },
+  { key: "holdover_compensation", label: "Odszkodowanie za zajmowanie lokalu po zakończeniu najmu", hint: "Gdy najemca po wygaśnięciu lub rozwiązaniu umowy nie wyprowadza się, płaci odszkodowanie w wysokości dotychczasowego czynszu i opłat. Dotyczy także najmu okazjonalnego." },
   { key: "tenant_insurance", label: "Obowiązek ubezpieczenia OC najemcy", hint: "Najemca zawiera ubezpieczenie odpowiedzialności cywilnej w życiu prywatnym i na żądanie okazuje polisę. Chroni Cię przy szkodach, np. zalaniu sąsiadów." },
 ];
 
@@ -50,6 +52,7 @@ export default function LeasePage() {
     no_smoking: true, no_sublet: true, no_business: true, 
     no_pets: false, quiet_hours: true, report_defects: true, inspection_access: true,
     max_persons: false, minor_repairs: true, tenant_insurance: false,
+    late_interest: true, holdover_compensation: true,
   });
 
   // Własne klauzule zapisywane w pamięci przeglądarki
