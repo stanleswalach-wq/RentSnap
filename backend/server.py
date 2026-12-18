@@ -1387,6 +1387,13 @@ def _parse_amount(value) -> float:
         return 0.0
     return round(v, 2) if 0 < v < 10_000_000 else 0.0
 
+RENT_MAX_MONTHLY = 100_000.0
+
+def _check_rent_amount(v: float) -> float:
+    if v > RENT_MAX_MONTHLY:
+        raise HTTPException(status_code=400, detail="Kwota wygląda na pomyłkę (powyżej 100 000 zł miesięcznie). Sprawdź, czy nie wpisano za dużo cyfr.")
+    return v
+
 def _fmt_pln(v: float) -> str:
     s = f"{v:,.2f}".replace(",", " ").replace(".", ",")
     if s.endswith(",00"):
@@ -1525,7 +1532,7 @@ async def rent_overview(user: dict = Depends(get_current_user)):
 async def rent_set_tracking(prop_id: str, data: RentTrackingIn, user: dict = Depends(get_current_user)):
     prop = await _own_property(user, prop_id)
     today = _warsaw_now().date()
-    amount = _parse_amount(data.amount)
+    amount = _check_rent_amount(_parse_amount(data.amount))
     if data.enabled and amount <= 0:
         raise HTTPException(status_code=400, detail="Podaj miesięczną kwotę czynszu (większą od zera)")
     start = (data.start_period or "").strip() or today.strftime("%Y-%m")
@@ -1556,7 +1563,7 @@ async def _mark_payment(user: dict, prop: dict, period: str, status: str, paid_d
             raise HTTPException(status_code=400, detail="Nieprawidłowa data wpłaty")
         if pd > today:
             raise HTTPException(status_code=400, detail="Data wpłaty nie może być w przyszłości")
-        pa = _parse_amount(paid_amount) if paid_amount else amount
+        pa = _check_rent_amount(_parse_amount(paid_amount)) if paid_amount else amount
         if pa <= 0:
             raise HTTPException(status_code=400, detail="Podaj kwotę wpłaty")
         set_fields.update({"paid_date": pd.isoformat(), "paid_amount": pa})
@@ -1593,7 +1600,7 @@ async def rent_bulk_paid(data: RentBulkIn, user: dict = Depends(get_current_user
     periods = _periods_between(data.from_period, data.to_period)
     if len(periods) > RENT_MAX_PERIODS:
         raise HTTPException(status_code=400, detail=f"Maksymalnie {RENT_MAX_PERIODS} miesięcy naraz")
-    amount = _parse_amount(data.amount) or _tracking_of(prop)["amount"]
+    amount = _check_rent_amount(_parse_amount(data.amount)) or _tracking_of(prop)["amount"]
     if amount <= 0:
         raise HTTPException(status_code=400, detail="Podaj kwotę miesięcznego czynszu")
     tr = _tracking_of(prop)
@@ -1604,6 +1611,22 @@ async def rent_bulk_paid(data: RentBulkIn, user: dict = Depends(get_current_user
         await _mark_payment(user, prop, p, "paid", paid_on.isoformat(), str(amount))
         n += 1
     return {"ok": True, "count": n}
+
+class RentRangeIn(BaseModel):
+    property_id: str
+    from_period: str
+    to_period: str
+
+@api_router.post("/rent/payments/delete-range")
+async def rent_delete_range(data: RentRangeIn, user: dict = Depends(get_current_user)):
+    """Usuwa wpisy o czynszu z zakresu miesięcy (np. po pomyłce przy uzupełnianiu wpłat)."""
+    prop = await _own_property(user, data.property_id)
+    _period_parts(data.from_period); _period_parts(data.to_period)
+    if data.from_period > data.to_period:
+        raise HTTPException(status_code=400, detail="Miesiąc początkowy jest późniejszy niż końcowy")
+    res = await db.rent_payments.delete_many({"property_id": prop["id"], "user_id": user["id"],
+                                              "period": {"$gte": data.from_period, "$lte": data.to_period}})
+    return {"ok": True, "deleted": res.deleted_count}
 
 @api_router.get("/rent/tax")
 async def rent_tax(year: Optional[int] = None, user: dict = Depends(get_current_user)):

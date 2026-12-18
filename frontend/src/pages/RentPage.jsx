@@ -112,6 +112,7 @@ function PropertyCard({ prop, today, reload }) {
   const [busy, setBusy] = useState(false);
   const [paying, setPaying] = useState(null); // period, dla którego wybieramy datę wpłaty
   const [payDate, setPayDate] = useState(todayIso());
+  const [payAmount, setPayAmount] = useState("");
   const noTenant = !prop.tenant || prop.tenant === "Brak najemcy";
 
   const saveTracking = async (enabled) => {
@@ -128,9 +129,9 @@ function PropertyCard({ prop, today, reload }) {
     }
   };
 
-  const mark = async (period, status, paid_date) => {
+  const mark = async (period, status, paid_date, paid_amount) => {
     try {
-      await axios.post(`${API}/rent/payments/mark`, { property_id: prop.id, period, status, paid_date: paid_date || null }, cfg);
+      await axios.post(`${API}/rent/payments/mark`, { property_id: prop.id, period, status, paid_date: paid_date || null, paid_amount: paid_amount || null }, cfg);
       setPaying(null);
       await reload();
     } catch (err) {
@@ -202,15 +203,16 @@ function PropertyCard({ prop, today, reload }) {
                 {paying === r.period ? (
                   <>
                     <input type="date" value={payDate} max={todayIso()} onChange={(e) => setPayDate(e.target.value)} className="border border-ink/25 rounded px-2 py-1 text-xs" data-testid="rent-paid-date" />
-                    <button type="button" className="text-xs bg-green-700 text-white px-2.5 py-1.5 rounded" onClick={() => mark(r.period, "paid", payDate)} data-testid="rent-paid-save">Zapisz</button>
+                    <input type="text" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="border border-ink/25 rounded px-2 py-1 text-xs w-24" placeholder="kwota zł" data-testid="rent-paid-amount" />
+                    <button type="button" className="text-xs bg-green-700 text-white px-2.5 py-1.5 rounded" onClick={() => mark(r.period, "paid", payDate, payAmount)} data-testid="rent-paid-save">Zapisz</button>
                     <button type="button" className="text-xs underline" onClick={() => setPaying(null)}>Anuluj</button>
                   </>
                 ) : (
                   <>
-                    {r.status !== "paid" && (
-                      <button type="button" className="inline-flex items-center gap-1 text-xs border border-green-700 text-green-800 px-2.5 py-1.5 rounded hover:bg-green-50" data-testid="rent-mark-paid"
-                        onClick={() => { setPayDate(todayIso()); setPaying(r.period); }}><Check size={12} /> Wpłynął</button>
-                    )}
+                    <button type="button" className="inline-flex items-center gap-1 text-xs border border-green-700 text-green-800 px-2.5 py-1.5 rounded hover:bg-green-50" data-testid="rent-mark-paid"
+                      onClick={() => { setPayDate(r.paid_date || todayIso()); setPayAmount(String(r.paid_amount || r.amount || "").replace(".", ",")); setPaying(r.period); }}>
+                      <Check size={12} /> {r.status === "paid" ? "Popraw" : "Wpłynął"}
+                    </button>
                     {r.status === "pending" && (
                       <button type="button" className="inline-flex items-center gap-1 text-xs border border-red-700 text-red-800 px-2.5 py-1.5 rounded hover:bg-red-50" data-testid="rent-mark-unpaid"
                         onClick={() => mark(r.period, "unpaid")}><X size={12} /> Nie wpłynął</button>
@@ -230,7 +232,7 @@ function PropertyCard({ prop, today, reload }) {
 }
 
 function BackfillForm({ properties, reload }) {
-  const tracked = properties.filter((p) => p.tracking.enabled);
+  const tracked = properties;
   const [pid, setPid] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState(curPeriod());
@@ -251,11 +253,25 @@ function BackfillForm({ properties, reload }) {
       setBusy(false);
     }
   };
+  const removeRange = async () => {
+    if (!pid || !from || !to) return toast.error("Wybierz lokal oraz miesiące.");
+    if (!window.confirm(`Usunąć wszystkie wpisy o czynszu od ${from} do ${to} dla tego lokalu? Tego nie da się cofnąć.`)) return;
+    setBusy(true);
+    try {
+      const res = await axios.post(`${API}/rent/payments/delete-range`, { property_id: pid, from_period: from, to_period: to }, cfg);
+      toast.success(`Usunięto wpisów: ${res.data.deleted}.`);
+      await reload();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Nie udało się usunąć.");
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <details className="mt-8 border border-ink/15 rounded bg-white" data-testid="rent-backfill">
-      <summary className="cursor-pointer px-5 py-3 text-sm font-semibold">Uzupełnij wcześniejsze wpłaty (na potrzeby podsumowania podatkowego)</summary>
+      <summary className="cursor-pointer px-5 py-3 text-sm font-semibold">Uzupełnij lub usuń wcześniejsze wpisy (też po pomyłce)</summary>
       <form onSubmit={submit} className="px-5 pb-5 space-y-4">
-        <p className="text-xs text-ink/60 leading-relaxed">Jeśli wynajmujesz od dawna, oznacz miesiące, w których czynsz już wpłynął. Zapiszemy je jako opłacone w terminie płatności (lub dziś, jeśli termin jeszcze nie minął).</p>
+        <p className="text-xs text-ink/60 leading-relaxed">Jeśli wynajmujesz od dawna, oznacz miesiące, w których czynsz już wpłynął. Pomyliłeś(aś) się? Wybierz lokal i zakres miesięcy i usuń wpisy. Przy uzupełnianiu zapiszemy je jako opłacone w terminie płatności (lub dziś, jeśli termin jeszcze nie minął).</p>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Field label="Lokal">
             <select value={pid} onChange={(e) => setPid(e.target.value)} className="w-full border border-ink/25 rounded px-3 py-2 bg-white" data-testid="backfill-property">
@@ -267,7 +283,10 @@ function BackfillForm({ properties, reload }) {
           <Field label="Do miesiąca"><input type="month" value={to} max={curPeriod()} onChange={(e) => setTo(e.target.value)} className="w-full border border-ink/25 rounded px-3 py-2 bg-white" data-testid="backfill-to" /></Field>
           <Field label="Kwota miesięcznie (PLN)"><TextInput testid="backfill-amount" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="z ustawień lokalu" /></Field>
         </div>
-        <button type="submit" disabled={busy} data-testid="backfill-submit" className="border border-ink text-xs uppercase tracking-wider font-bold px-5 py-2.5 rounded hover:bg-ink hover:text-ground disabled:opacity-50">Oznacz jako opłacone</button>
+        <div className="flex gap-3 flex-wrap">
+          <button type="submit" disabled={busy} data-testid="backfill-submit" className="border border-ink text-xs uppercase tracking-wider font-bold px-5 py-2.5 rounded hover:bg-ink hover:text-ground disabled:opacity-50">Oznacz jako opłacone</button>
+          <button type="button" disabled={busy} onClick={removeRange} data-testid="backfill-delete" className="border border-red-700 text-red-800 text-xs uppercase tracking-wider font-bold px-5 py-2.5 rounded hover:bg-red-50 disabled:opacity-50">Usuń wpisy z tego zakresu</button>
+        </div>
       </form>
     </details>
   );
