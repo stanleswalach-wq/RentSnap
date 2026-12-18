@@ -52,6 +52,12 @@ export default function PolitykaPrywatnosci() {
               Cel: świadczenie usługi. Podstawa: wykonanie umowy. Okres: do usunięcia przypomnienia lub konta.
             </li>
             <li>
+              <strong>Czynsze i zaległości</strong> (po włączeniu przez użytkownika dla danego lokalu: kwota i termin czynszu, miesiące, status
+              „opłacony / nie wpłynął”, data i kwota wpłaty wpisane przez użytkownika, jednorazowy token w linku z wiadomości e-mail). Wiadomości
+              „Czy czynsz wpłynął?” wysyłamy na adres e-mail konta. Nie łączymy się z rachunkiem bankowym. Cel: świadczenie usługi. Podstawa:
+              wykonanie umowy. Okres: do wyłączenia i usunięcia lokalu lub konta. Podsumowanie podatkowe ma charakter informacyjny.
+            </li>
+            <li>
               <strong>Dane wpisywane w generatorach dokumentów</strong> (np. imiona i nazwiska stron, adresy, numery dokumentów
               tożsamości, kwoty, odczyty liczników, podpisy, zdjęcia). Są przetwarzane wyłącznie w celu wygenerowania pliku PDF.
               Nie zapisujemy ich w bazie danych serwisu ani nie przechowujemy wygenerowanych plików na serwerze.

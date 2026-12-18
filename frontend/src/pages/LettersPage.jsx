@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Mail } from "lucide-react";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { downloadPdf } from "@/lib/pdf";
@@ -92,6 +93,8 @@ export default function LettersPage() {
   const [landlordSig, setLandlordSig] = useState(null);
   const [tenantSig, setTenantSig] = useState(null);
   const { profile, properties } = useSavedData();
+  const [searchParams] = useSearchParams();
+  const appliedRef = useRef(false);
   const set = (k) => (e) => setF((prev) => ({ ...prev, [k]: e.target.value }));
 
   // Pola podpisu są osobne dla każdego pisma, więc przy zmianie rodzaju pisma czyścimy zapamiętane podpisy
@@ -122,6 +125,34 @@ export default function LettersPage() {
       occasional: p.lease_terms ? !!p.lease_terms.occasional : prev.occasional,
     }));
   };
+
+  // Wejście z zakładki Czynsze: ?kind=wezwanie&property=ID&amount=2400&title=...&warn=1
+  useEffect(() => {
+    const k = searchParams.get("kind");
+    if (k && KINDS.some((x) => x.id === k)) setKind(k);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const pid = searchParams.get("property");
+    if (!pid || appliedRef.current || properties.length === 0) return;
+    const p = properties.find((x) => x.id === pid);
+    if (!p) return;
+    appliedRef.current = true;
+    pickProperty(p);
+    const amount = (searchParams.get("amount") || "").replace(".", ",");
+    const title = searchParams.get("title") || "";
+    const info = searchParams.get("info") || "";
+    setF((prev) => ({
+      ...prev,
+      ...(amount ? { amount } : {}),
+      ...(title ? { title } : {}),
+      ...(searchParams.get("warn") === "1" ? { warn_termination: true } : {}),
+      ...(searchParams.get("reason") === "arrears" ? { reason: "arrears", from_party: "landlord" } : {}),
+      ...(info ? { arrears_info: info } : {}),
+    }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [properties]);
 
   const generate = async (e) => {
     e.preventDefault();

@@ -14,6 +14,8 @@ import LettersPage from "@/pages/LettersPage";
 import AccountPage from "@/pages/AccountPage";
 import RemindersPage from "@/pages/RemindersPage";
 import NotaryPackPage from "@/pages/NotaryPackPage";
+import RentPage from "@/pages/RentPage";
+import RentAnswerPage from "@/pages/RentAnswerPage";
 import DepositSettlementPage from "@/pages/DepositSettlementPage";
 import ForgotPassword from "@/pages/ForgotPassword";
 import ResetPassword from "@/pages/ResetPassword";
@@ -45,6 +47,7 @@ function App() {
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/potwierdz-email" element={<VerifyEmail />} />
+            <Route path="/czynsz/odpowiedz" element={<RentAnswerPage />} />
             <Route path="/regulamin" element={<Regulamin />} />
             <Route path="/polityka-prywatnosci" element={<PolitykaPrywatnosci />} />
             <Route
@@ -56,6 +59,7 @@ function App() {
               }
             >
               <Route index element={<PropertiesPage />} />
+              <Route path="czynsze" element={<RentPage />} />
               <Route path="umowa" element={<LeasePage />} />
               <Route path="kaucja" element={<DepositPage />} />
               <Route path="protokol" element={<ProtocolPage />} />

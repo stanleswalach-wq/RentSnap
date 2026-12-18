@@ -123,6 +123,12 @@ INDEXES = {
         IndexModel([("id", ASCENDING)], name="id", unique=True),
         IndexModel([("user_id", ASCENDING), ("due_date", ASCENDING)], name="user_due"),
     ],
+    "rent_payments": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("property_id", ASCENDING), ("period", ASCENDING)], name="prop_period", unique=True),
+        IndexModel([("user_id", ASCENDING), ("paid_date", ASCENDING)], name="user_paid"),
+        IndexModel([("token_hashes", ASCENDING)], name="token_hashes", sparse=True),
+    ],
     "login_attempts": [
         IndexModel([("identifier", ASCENDING)], name="identifier"),
         IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
@@ -530,6 +536,7 @@ async def delete_property(prop_id: str, user: dict = Depends(get_current_user)):
     result = await db.properties.delete_one({"id": prop_id, "user_id": user["id"]})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Nie znaleziono lokalu")
+    await db.rent_payments.delete_many({"property_id": prop_id, "user_id": user["id"]})
     return {"ok": True}
 
 # ---------------- Landlord profile ----------------
@@ -578,6 +585,7 @@ async def _build_account_export(user: dict) -> dict:
         "profile": profile,
         "properties": props,
         "reminders": await db.reminders.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0, "lock_until": 0}).to_list(1000),
+        "rent_payments": await db.rent_payments.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0, "token_hash": 0, "token_hashes": 0, "token_exp": 0, "lock_until": 0}).to_list(5000),
     }
 
 @api_router.get("/account/export-pdf")
@@ -602,6 +610,7 @@ async def delete_account(data: DeleteAccountIn, response: Response, user: dict =
     await db.properties.delete_many({"user_id": uid})
     await db.profiles.delete_many({"user_id": uid})
     await db.reminders.delete_many({"user_id": uid})
+    await db.rent_payments.delete_many({"user_id": uid})
     await db.password_resets.delete_many({"user_id": uid})
     await db.email_verifications.delete_many({"user_id": uid})
     await db.leads.delete_many({"email": email})
@@ -1318,6 +1327,14 @@ async def _reminder_loop() -> None:
             raise
         except Exception as exc:
             log.error("Błąd pętli przypomnień: %s", exc)
+        try:
+            n = await process_rent()
+            if n:
+                log.info("Wysłano pytania o czynsz: %s", n)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.error("Błąd pętli czynszów: %s", exc)
         await asyncio.sleep(900)
 
 @api_router.post("/reminders/send-test")
@@ -1338,6 +1355,419 @@ async def send_test_reminder(user: dict = Depends(get_verified_user)):
     if ok is False:
         raise HTTPException(status_code=502, detail="Nie udało się wysłać wiadomości. Spróbuj później.")
     return {"ok": True}
+
+# ---------------- Czynsze i zaległości ----------------
+import calendar
+
+RENT_ASK_DELAY_DAYS = 1        # pytanie "czy czynsz wpłynął?" dzień po terminie płatności
+RENT_FOLLOWUP_DAYS = 4         # jedno ponowienie, jeśli brak odpowiedzi
+RENT_TOKEN_DAYS = 60
+RENT_MAX_PERIODS = 36
+PL_MONTHS = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec",
+             "sierpień", "wrzesień", "październik", "listopad", "grudzień"]
+PL_MONTHS_GEN = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca",
+                 "sierpnia", "września", "października", "listopada", "grudnia"]
+PERIOD_RE = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+RENT_STATUSES = ("pending", "paid", "unpaid")
+
+def _parse_amount(value) -> float:
+    """'2 400,50 zł' -> 2400.5. Zwraca 0.0, gdy nie da się odczytać."""
+    if isinstance(value, (int, float)):
+        return round(float(value), 2) if value > 0 else 0.0
+    s = re.sub(r"[^0-9,.\-]", "", str(value or ""))
+    if not s:
+        return 0.0
+    if "," in s and "." in s:
+        s = s.replace(".", "").replace(",", ".")
+    else:
+        s = s.replace(",", ".")
+    try:
+        v = float(s)
+    except ValueError:
+        return 0.0
+    return round(v, 2) if 0 < v < 10_000_000 else 0.0
+
+def _fmt_pln(v: float) -> str:
+    s = f"{v:,.2f}".replace(",", " ").replace(".", ",")
+    if s.endswith(",00"):
+        s = s[:-3]
+    return s + " zł"
+
+def _period_parts(period: str):
+    m = PERIOD_RE.match(period or "")
+    if not m:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy miesiąc (oczekiwany format RRRR-MM)")
+    return int(m.group(1)), int(m.group(2))
+
+def _period_label(period: str) -> str:
+    y, m = _period_parts(period)
+    return f"{PL_MONTHS[m - 1]} {y}"
+
+def _period_due(period: str, day: int) -> date_type:
+    y, m = _period_parts(period)
+    return date_type(y, m, min(max(int(day), 1), calendar.monthrange(y, m)[1]))
+
+def _periods_between(a: str, b: str) -> List[str]:
+    ya, ma = _period_parts(a)
+    yb, mb = _period_parts(b)
+    out = []
+    y, m = ya, ma
+    while (y, m) <= (yb, mb) and len(out) <= RENT_MAX_PERIODS:
+        out.append(f"{y:04d}-{m:02d}")
+        m += 1
+        if m > 12:
+            y, m = y + 1, 1
+    return out
+
+def _public_payment(r: dict) -> dict:
+    return {k: v for k, v in r.items() if k not in ("_id", "user_id", "token_hash", "token_hashes", "token_exp", "lock_until")}
+
+def _tracking_defaults(prop: dict) -> dict:
+    lt = prop.get("lease_terms") or {}
+    try:
+        day = int(re.sub(r"\D", "", str(lt.get("payment_day") or ""))[:2] or 0)
+    except ValueError:
+        day = 0
+    if not 1 <= day <= 31:
+        day = 10
+    amount = _parse_amount(lt.get("rent_amount")) or _parse_amount(prop.get("rent"))
+    return {"enabled": False, "day": day, "amount": amount, "start_period": ""}
+
+def _tracking_of(prop: dict) -> dict:
+    base = _tracking_defaults(prop)
+    tr = prop.get("rent_tracking") or {}
+    if tr:
+        base.update({k: tr[k] for k in ("enabled", "day", "amount", "start_period") if k in tr})
+    return base
+
+async def _ensure_rent_records(prop: dict, today: date_type) -> None:
+    tr = _tracking_of(prop)
+    if not tr["enabled"] or not tr.get("start_period"):
+        return
+    cur = today.strftime("%Y-%m")
+    if tr["start_period"] > cur:
+        return
+    periods = _periods_between(tr["start_period"], cur)[-RENT_MAX_PERIODS:]
+    for p in periods:
+        due = _period_due(p, tr["day"])
+        doc = {
+            "id": str(uuid.uuid4()), "user_id": prop["user_id"], "property_id": prop["id"],
+            "period": p, "due_date": due.isoformat(), "amount": tr["amount"],
+            "status": "pending", "ask_count": 0,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        await db.rent_payments.update_one(
+            {"property_id": prop["id"], "period": p}, {"$setOnInsert": doc}, upsert=True
+        )
+
+def _rent_arrears(records: List[dict], today: date_type) -> dict:
+    unpaid = [r for r in records if r.get("status") == "unpaid"]
+    unconfirmed = [r for r in records if r.get("status") == "pending" and r["due_date"] < today.isoformat()]
+    oldest = min((r["due_date"] for r in unpaid), default=None)
+    return {
+        "count": len(unpaid),
+        "total": round(sum(float(r.get("amount") or 0) for r in unpaid), 2),
+        "oldest_days": (today - date_type.fromisoformat(oldest)).days if oldest else 0,
+        "periods": sorted(r["period"] for r in unpaid),
+        "unconfirmed_count": len(unconfirmed),
+    }
+
+class RentTrackingIn(BaseModel):
+    enabled: bool
+    day: int = Field(10, ge=1, le=31)
+    amount: str = ""
+    start_period: Optional[str] = None
+
+class RentMarkIn(BaseModel):
+    property_id: str
+    period: str
+    status: str
+    paid_date: Optional[str] = None
+    paid_amount: Optional[str] = None
+
+class RentBulkIn(BaseModel):
+    property_id: str
+    from_period: str
+    to_period: str
+    amount: str = ""
+
+class RentAnswerIn(BaseModel):
+    t: str
+    answer: str
+    paid_date: Optional[str] = None
+
+async def _own_property(user: dict, prop_id: str) -> dict:
+    prop = await db.properties.find_one({"id": prop_id, "user_id": user["id"]}, {"_id": 0})
+    if not prop:
+        raise HTTPException(status_code=404, detail="Nie znaleziono lokalu")
+    return prop
+
+@api_router.get("/rent/overview")
+async def rent_overview(user: dict = Depends(get_current_user)):
+    today = _warsaw_now().date()
+    props = await db.properties.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    out = []
+    for p in props:
+        await _ensure_rent_records(p, today)
+        recs = await db.rent_payments.find({"property_id": p["id"], "user_id": user["id"]}, {"_id": 0}).sort("period", -1).to_list(RENT_MAX_PERIODS + 12)
+        tr = _tracking_of(p)
+        out.append({
+            "id": p["id"], "address": p.get("address", ""), "tenant": p.get("tenant", ""),
+            "tenant_phone": p.get("tenant_phone", ""), "tenant_email": p.get("tenant_email", ""),
+            "occasional": bool((p.get("lease_terms") or {}).get("occasional")),
+            "tracking": tr,
+            "payments": [_public_payment(r) for r in recs[:24]],
+            "arrears": _rent_arrears(recs, today),
+        })
+    return {"today": today.isoformat(), "properties": out}
+
+@api_router.put("/rent/properties/{prop_id}")
+async def rent_set_tracking(prop_id: str, data: RentTrackingIn, user: dict = Depends(get_current_user)):
+    prop = await _own_property(user, prop_id)
+    today = _warsaw_now().date()
+    amount = _parse_amount(data.amount)
+    if data.enabled and amount <= 0:
+        raise HTTPException(status_code=400, detail="Podaj miesięczną kwotę czynszu (większą od zera)")
+    start = (data.start_period or "").strip() or today.strftime("%Y-%m")
+    _period_parts(start)
+    if start > today.strftime("%Y-%m"):
+        raise HTTPException(status_code=400, detail="Miesiąc początkowy nie może być w przyszłości")
+    tr = {"enabled": bool(data.enabled), "day": int(data.day), "amount": amount, "start_period": start}
+    await db.properties.update_one({"id": prop_id, "user_id": user["id"]}, {"$set": {"rent_tracking": tr}})
+    prop["rent_tracking"] = tr
+    await _ensure_rent_records(prop, today)
+    return {"ok": True, "tracking": tr}
+
+async def _mark_payment(user: dict, prop: dict, period: str, status: str, paid_date: Optional[str], paid_amount: Optional[str]) -> dict:
+    if status not in RENT_STATUSES:
+        raise HTTPException(status_code=400, detail="Nieznany status płatności")
+    _period_parts(period)
+    today = _warsaw_now().date()
+    tr = _tracking_of(prop)
+    due = _period_due(period, tr["day"])
+    set_fields: dict = {"status": status, "updated_at": datetime.now(timezone.utc).isoformat()}
+    unset: dict = {}
+    existing = await db.rent_payments.find_one({"property_id": prop["id"], "period": period}, {"_id": 0})
+    amount = float(existing["amount"]) if existing and existing.get("amount") else tr["amount"]
+    if status == "paid":
+        try:
+            pd = date_type.fromisoformat(paid_date) if paid_date else today
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Nieprawidłowa data wpłaty")
+        if pd > today:
+            raise HTTPException(status_code=400, detail="Data wpłaty nie może być w przyszłości")
+        pa = _parse_amount(paid_amount) if paid_amount else amount
+        if pa <= 0:
+            raise HTTPException(status_code=400, detail="Podaj kwotę wpłaty")
+        set_fields.update({"paid_date": pd.isoformat(), "paid_amount": pa})
+        if not existing:
+            amount = pa
+    else:
+        unset = {"paid_date": "", "paid_amount": ""}
+    base = {
+        "id": str(uuid.uuid4()), "user_id": user["id"], "property_id": prop["id"], "period": period,
+        "due_date": due.isoformat(), "amount": amount, "ask_count": 0,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.rent_payments.update_one({"property_id": prop["id"], "period": period}, {"$setOnInsert": base}, upsert=True)
+    op: dict = {"$set": set_fields}
+    if unset:
+        op["$unset"] = unset
+    await db.rent_payments.update_one({"property_id": prop["id"], "period": period, "user_id": user["id"]}, op)
+    return _public_payment(await db.rent_payments.find_one({"property_id": prop["id"], "period": period}, {"_id": 0}))
+
+@api_router.post("/rent/payments/mark")
+async def rent_mark(data: RentMarkIn, user: dict = Depends(get_current_user)):
+    prop = await _own_property(user, data.property_id)
+    return await _mark_payment(user, prop, data.period, data.status, data.paid_date, data.paid_amount)
+
+@api_router.post("/rent/payments/bulk-paid")
+async def rent_bulk_paid(data: RentBulkIn, user: dict = Depends(get_current_user)):
+    """Uzupełnienie wcześniejszych miesięcy jako opłaconych (np. na potrzeby podsumowania podatkowego)."""
+    prop = await _own_property(user, data.property_id)
+    today = _warsaw_now().date()
+    if data.from_period > data.to_period:
+        raise HTTPException(status_code=400, detail="Miesiąc początkowy jest późniejszy niż końcowy")
+    if data.to_period > today.strftime("%Y-%m"):
+        raise HTTPException(status_code=400, detail="Nie można oznaczać przyszłych miesięcy jako opłaconych")
+    periods = _periods_between(data.from_period, data.to_period)
+    if len(periods) > RENT_MAX_PERIODS:
+        raise HTTPException(status_code=400, detail=f"Maksymalnie {RENT_MAX_PERIODS} miesięcy naraz")
+    amount = _parse_amount(data.amount) or _tracking_of(prop)["amount"]
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Podaj kwotę miesięcznego czynszu")
+    tr = _tracking_of(prop)
+    n = 0
+    for p in periods:
+        due = _period_due(p, tr["day"])
+        paid_on = min(due, today)
+        await _mark_payment(user, prop, p, "paid", paid_on.isoformat(), str(amount))
+        n += 1
+    return {"ok": True, "count": n}
+
+@api_router.get("/rent/tax")
+async def rent_tax(year: Optional[int] = None, user: dict = Depends(get_current_user)):
+    today = _warsaw_now().date()
+    year = year or today.year
+    if not 2000 <= year <= today.year + 1:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy rok")
+    recs = await db.rent_payments.find(
+        {"user_id": user["id"], "status": "paid", "paid_date": {"$gte": f"{year}-01-01", "$lte": f"{year}-12-31"}},
+        {"_id": 0},
+    ).to_list(5000)
+    props = {p["id"]: p for p in await db.properties.find({"user_id": user["id"]}, {"_id": 0, "id": 1, "address": 1}).to_list(500)}
+    months = [0.0] * 12
+    by_prop: Dict[str, float] = {}
+    for r in recs:
+        amt = float(r.get("paid_amount") or r.get("amount") or 0)
+        months[int(r["paid_date"][5:7]) - 1] += amt
+        by_prop[r["property_id"]] = by_prop.get(r["property_id"], 0.0) + amt
+    total = round(sum(months), 2)
+    low = min(total, 100000.0)
+    high = max(total - 100000.0, 0.0)
+    tax = round(low * 0.085 + high * 0.125, 2)
+    # narastająco: ryczałt za każdy miesiąc (do 20. dnia następnego miesiąca)
+    run, prev_tax, monthly = 0.0, 0.0, []
+    for i, m in enumerate(months):
+        run += m
+        cum_tax = min(run, 100000.0) * 0.085 + max(run - 100000.0, 0.0) * 0.125
+        monthly.append({"month": i + 1, "label": PL_MONTHS[i], "revenue": round(m, 2), "tax": round(cum_tax - prev_tax, 2)})
+        prev_tax = cum_tax
+    return {
+        "year": year, "total": total, "tax_estimate": tax, "over_limit": total > 100000.0,
+        "pit28_deadline": f"{year + 1}-04-30",
+        "by_property": [{"property_id": k, "address": props.get(k, {}).get("address", "(usunięty lokal)"), "total": round(v, 2)} for k, v in by_prop.items()],
+        "monthly": monthly, "payments_count": len(recs),
+    }
+
+# --- mail "czy czynsz wpłynął?" i odpowiedź jednym kliknięciem ---
+
+def _rent_email(prop: dict, rec: dict, raw_token: str, followup: bool) -> tuple:
+    frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
+    label = _period_label(rec["period"])
+    due_pl = date_type.fromisoformat(rec["due_date"]).strftime("%d.%m.%Y")
+    tenant = prop.get("tenant") if prop.get("tenant") and prop.get("tenant") != "Brak najemcy" else "najemcy"
+    who = f"od {tenant}" if tenant != "najemcy" else "od najemcy"
+    subject = ("Ponowne pytanie: " if followup else "") + f"Czy czynsz za {label} wpłynął? ({prop.get('address', '')[:60]})"
+    base = f"{frontend}/czynsz/odpowiedz?t={raw_token}"
+    btn = "display:inline-block;color:#fff;padding:12px 22px;border-radius:4px;text-decoration:none;font-weight:bold;margin-right:10px"
+    html = f"""
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#111;line-height:1.5">
+      <h2 style="margin:0 0 14px">Czy czynsz wpłynął?</h2>
+      <p style="margin:0 0 6px"><strong>{html_escape(prop.get('address', ''))}</strong></p>
+      <p style="margin:0 0 6px">Czynsz za <strong>{html_escape(label)}</strong> {html_escape(who)}</p>
+      <p style="margin:0 0 6px">Termin płatności: <strong>{due_pl}</strong>{' · kwota: <strong>' + html_escape(_fmt_pln(float(rec['amount']))) + '</strong>' if rec.get('amount') else ''}</p>
+      {'<p style="margin:10px 0 0;color:#a16207">To ponowne pytanie. Nie dostaliśmy jeszcze odpowiedzi.</p>' if followup else ''}
+      <p style="margin:22px 0">
+        <a href="{base}&a=paid" style="{btn};background:#15803d">Tak, wpłynął</a>
+        <a href="{base}&a=unpaid" style="{btn};background:#b91c1c">Nie wpłynął</a>
+      </p>
+      <p style="font-size:12px;color:#777">Po kliknięciu zobaczysz krótkie potwierdzenie (bez logowania). Jeśli czynsz nie wpłynął, w panelu podpowiemy kolejne kroki i przygotujemy pismo.
+      Dostajesz tę wiadomość, bo włączyłeś(aś) śledzenie czynszu dla tego lokalu. Możesz je wyłączyć w panelu (zakładka Czynsze).
+      To pomoc organizacyjna, nie porada prawna ani podatkowa.</p>
+    </div>"""
+    return subject, html
+
+async def process_rent(now: Optional[datetime] = None) -> int:
+    """Tworzy rekordy miesięcy i wysyła pytania „czy czynsz wpłynął?”. Zwraca liczbę wysłanych maili."""
+    log = logging.getLogger(__name__)
+    now = now or _warsaw_now()
+    today = now.date()
+    sent = 0
+    async for prop in db.properties.find({"rent_tracking.enabled": True}, {"_id": 0}):
+        try:
+            await _ensure_rent_records(prop, today)
+        except Exception as exc:
+            log.error("process_rent ensure(%s): %s", prop.get("id"), exc)
+    if now.hour < REMINDER_SEND_HOUR:
+        return 0
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    async for rec in db.rent_payments.find({"status": "pending", "ask_count": {"$lt": 2}}, {"_id": 0}):
+        try:
+            due = date_type.fromisoformat(rec["due_date"])
+            if (today - due).days < RENT_ASK_DELAY_DAYS:
+                continue
+            ask_count = int(rec.get("ask_count") or 0)
+            if ask_count == 1:
+                last = rec.get("last_asked_on")
+                if not last or (today - date_type.fromisoformat(last)).days < RENT_FOLLOWUP_DAYS:
+                    continue
+            if (today - due).days > 45:
+                continue  # zbyt stare: nie pytamy, zostaje w panelu do ręcznego potwierdzenia
+            prop = await db.properties.find_one({"id": rec["property_id"], "user_id": rec["user_id"]}, {"_id": 0})
+            if not prop or not _tracking_of(prop)["enabled"]:
+                continue
+            claimed = await db.rent_payments.find_one_and_update(
+                {"id": rec["id"], "status": "pending", "ask_count": ask_count,
+                 "$or": [{"lock_until": {"$exists": False}}, {"lock_until": None}, {"lock_until": {"$lt": now_utc}}]},
+                {"$set": {"lock_until": now_utc + timedelta(minutes=10)}},
+            )
+            if not claimed:
+                continue
+            user = await db.users.find_one({"id": rec["user_id"]}, {"_id": 0, "email": 1, "email_verified": 1})
+            if not user or user.get("email_verified") is False:
+                await db.rent_payments.update_one({"id": rec["id"]}, {"$unset": {"lock_until": ""}})
+                continue
+            raw = secrets.token_urlsafe(24)
+            subject, html = _rent_email(prop, rec, raw, followup=ask_count == 1)
+            ok = await asyncio.to_thread(_send_email_sync, user["email"], subject, html)
+            if ok is False:
+                continue
+            await db.rent_payments.update_one(
+                {"id": rec["id"]},
+                {"$set": {"ask_count": ask_count + 1, "last_asked_on": today.isoformat(),
+                          "token_exp": (datetime.now(timezone.utc) + timedelta(days=RENT_TOKEN_DAYS)).isoformat()},
+                 "$addToSet": {"token_hashes": hashlib.sha256(raw.encode()).hexdigest()},
+                 "$unset": {"lock_until": ""}},
+            )
+            sent += 1
+        except Exception as exc:
+            log.error("process_rent(%s): %s", rec.get("id"), exc)
+    return sent
+
+async def _rent_by_token(t: str) -> dict:
+    t = (t or "").strip()
+    if len(t) < 20 or len(t) > 200:
+        raise HTTPException(status_code=404, detail="Ten link jest nieprawidłowy lub wygasł.")
+    rec = await db.rent_payments.find_one({"token_hashes": hashlib.sha256(t.encode()).hexdigest()}, {"_id": 0})
+    if not rec or not rec.get("token_exp") or rec["token_exp"] < datetime.now(timezone.utc).isoformat():
+        raise HTTPException(status_code=404, detail="Ten link jest nieprawidłowy lub wygasł.")
+    return rec
+
+@api_router.get("/rent/answer-info")
+async def rent_answer_info(t: str):
+    rec = await _rent_by_token(t)
+    prop = await db.properties.find_one({"id": rec["property_id"]}, {"_id": 0, "address": 1, "tenant": 1}) or {}
+    return {
+        "address": prop.get("address", ""), "tenant": prop.get("tenant", ""),
+        "period_label": _period_label(rec["period"]), "due_date": rec["due_date"],
+        "amount": rec.get("amount"), "status": rec.get("status"), "paid_date": rec.get("paid_date"),
+    }
+
+@api_router.post("/rent/answer")
+async def rent_answer(data: RentAnswerIn):
+    rec = await _rent_by_token(data.t)
+    if data.answer not in ("paid", "unpaid"):
+        raise HTTPException(status_code=400, detail="Nieznana odpowiedź")
+    today = _warsaw_now().date()
+    upd: dict = {"status": data.answer, "answered_at": datetime.now(timezone.utc).isoformat(), "answered_via": "email"}
+    unset: dict = {}
+    if data.answer == "paid":
+        try:
+            pd = date_type.fromisoformat(data.paid_date) if data.paid_date else today
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Nieprawidłowa data wpłaty")
+        if pd > today:
+            pd = today
+        upd.update({"paid_date": pd.isoformat(), "paid_amount": float(rec.get("amount") or 0)})
+    else:
+        unset = {"paid_date": "", "paid_amount": ""}
+    op: dict = {"$set": upd}
+    if unset:
+        op["$unset"] = unset
+    await db.rent_payments.update_one({"id": rec["id"]}, op)
+    return {"ok": True, "status": data.answer, "period_label": _period_label(rec["period"])}
+
 
 app.include_router(api_router)
 

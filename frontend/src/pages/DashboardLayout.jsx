@@ -2,13 +2,14 @@ import { useState, useEffect } from "react";
 import axios from "axios";
 import { toast } from "sonner";
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
-import { Building2, FileText, HandCoins, ClipboardCheck, Zap, Mail, Calculator, Settings, LogOut, Bell, Stamp } from "lucide-react";
+import { Building2, FileText, HandCoins, ClipboardCheck, Zap, Mail, Calculator, Settings, LogOut, Bell, Stamp, Wallet } from "lucide-react";
 import { useAuth, formatApiError } from "@/context/AuthContext";
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const NAV = [
   { to: "/panel", end: true, label: "Moje lokale", icon: Building2, testid: "nav-properties" },
+  { to: "/panel/czynsze", label: "Czynsze i zaległości", icon: Wallet, testid: "nav-rent" },
   { to: "/panel/umowa", label: "Umowa najmu", icon: FileText, testid: "nav-lease" },
   { to: "/panel/kaucja", label: "Potwierdzenie kaucji", icon: HandCoins, testid: "nav-deposit" },
   { to: "/panel/protokol", label: "Protokół zdawczy", icon: ClipboardCheck, testid: "nav-protocol" },
