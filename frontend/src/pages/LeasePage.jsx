@@ -73,6 +73,7 @@ export default function LeasePage() {
   const [termsLoaded, setTermsLoaded] = useState(false);
   const [rememberTerms, setRememberTerms] = useState(true);
   const [addReminders, setAddReminders] = useState(true);
+  const [trackRent, setTrackRent] = useState(true);
   const { profile, properties } = useSavedData();
 
   // Dane wynajmującego i dzisiejsza data uzupełniają się same (tylko puste pola)
@@ -186,6 +187,25 @@ export default function LeasePage() {
         }
       }
 
+      // Śledzenie czynszu: pytanie e-mail „czy czynsz wpłynął?” dzień po terminie płatności
+      if (propertyId && trackRent && f.rent_amount) {
+        try {
+          const curMonth = todayIso().slice(0, 7);
+          const startIso = plToIso(f.start_date);
+          const startMonth = startIso ? startIso.slice(0, 7) : curMonth;
+          const day = parseInt(String(f.payment_day).replace(/\D/g, ""), 10);
+          await axios.put(`${API}/rent/properties/${propertyId}`, {
+            enabled: true,
+            day: day >= 1 && day <= 31 ? day : 10,
+            amount: f.rent_amount,
+            start_period: startMonth > curMonth ? startMonth : curMonth,
+          }, { withCredentials: true });
+          toast.success("Włączono śledzenie czynszu. Zobaczysz je w zakładce Czynsze i zaległości.");
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
       // Przypomnienia e-mail: koniec umowy i (przy najmie okazjonalnym) zgłoszenie do urzędu skarbowego
       if (addReminders) {
         const endIso = plToIso(f.end_date);
@@ -241,6 +261,12 @@ export default function LeasePage() {
           <input type="checkbox" data-testid="add-reminders" checked={addReminders} onChange={(e) => setAddReminders(e.target.checked)} className="mt-0.5" />
           <span>Dodaj przypomnienia e-mail: o końcu umowy{occasional ? " oraz o zgłoszeniu najmu okazjonalnego do urzędu skarbowego (14 dni od startu)" : ""}.</span>
         </label>
+        {propertyId && (
+          <label className="flex items-start gap-3 text-xs text-ink/70 cursor-pointer">
+            <input type="checkbox" data-testid="track-rent" checked={trackRent} onChange={(e) => setTrackRent(e.target.checked)} className="mt-0.5" />
+            <span>Śledź czynsz: dzień po terminie płatności zapytamy Cię e-mailem, czy czynsz wpłynął (odpowiadasz jednym kliknięciem).</span>
+          </label>
+        )}
         {propertyId && (
           <label className="flex items-start gap-3 text-xs text-ink/70 cursor-pointer">
             <input type="checkbox" data-testid="remember-terms" checked={rememberTerms} onChange={(e) => setRememberTerms(e.target.checked)} className="mt-0.5" />

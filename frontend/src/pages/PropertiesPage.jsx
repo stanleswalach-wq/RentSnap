@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { toast } from "sonner";
+import { Link } from "react-router-dom";
 import { Building2, Plus, Trash2, Save, Pencil, X } from "lucide-react";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { formatApiError } from "@/context/AuthContext";
@@ -31,6 +32,7 @@ const SUMMARY_CLASS = "cursor-pointer select-none px-4 py-3 text-xs uppercase tr
 
 export default function PropertiesPage() {
   const [properties, setProperties] = useState([]);
+  const [arrears, setArrears] = useState({});
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -38,6 +40,16 @@ export default function PropertiesPage() {
   const [idType, setIdType] = useState("PESEL");
   const [idNumber, setIdNumber] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+
+  useEffect(() => {
+    axios.get(`${API}/rent/overview`, { withCredentials: true })
+      .then((res) => {
+        const m = {};
+        (res.data.properties || []).forEach((p) => { if (p.tracking?.enabled) m[p.id] = p.arrears; });
+        setArrears(m);
+      })
+      .catch(() => setArrears({}));
+  }, []);
 
   const load = () =>
     axios.get(`${API}/properties`, { withCredentials: true })
@@ -260,6 +272,16 @@ export default function PropertiesPage() {
                   <div className="text-xs text-ink/50 mt-0.5">
                     {[p.tenant_phone, p.tenant_email].filter(Boolean).join(" · ")}
                   </div>
+                )}
+                {arrears[p.id] && arrears[p.id].count > 0 && (
+                  <Link to="/panel/czynsze" data-testid="property-arrears-badge" className="inline-block mt-1 text-xs font-semibold bg-red-100 text-red-800 px-2 py-0.5 rounded">
+                    Zaległość {Number(arrears[p.id].total).toLocaleString("pl-PL")} zł ({arrears[p.id].count} mies.)
+                  </Link>
+                )}
+                {arrears[p.id] && arrears[p.id].count === 0 && arrears[p.id].unconfirmed_count > 0 && (
+                  <Link to="/panel/czynsze" data-testid="property-unconfirmed-badge" className="inline-block mt-1 text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
+                    Czynsz do potwierdzenia
+                  </Link>
                 )}
                 {p.lease_terms && (
                   <div className="text-xs text-accent mt-0.5" data-testid="property-has-terms">Zapisane warunki umowy (do skopiowania)</div>

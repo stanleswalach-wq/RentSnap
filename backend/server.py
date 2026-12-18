@@ -1537,8 +1537,9 @@ async def rent_set_tracking(prop_id: str, data: RentTrackingIn, user: dict = Dep
         raise HTTPException(status_code=400, detail="Podaj miesięczną kwotę czynszu (większą od zera)")
     start = (data.start_period or "").strip() or today.strftime("%Y-%m")
     _period_parts(start)
-    if start > today.strftime("%Y-%m"):
-        raise HTTPException(status_code=400, detail="Miesiąc początkowy nie może być w przyszłości")
+    horizon = today.replace(day=1) + timedelta(days=400)
+    if start > horizon.strftime("%Y-%m"):
+        raise HTTPException(status_code=400, detail="Miesiąc początkowy jest zbyt odległy")
     tr = {"enabled": bool(data.enabled), "day": int(data.day), "amount": amount, "start_period": start}
     await db.properties.update_one({"id": prop_id, "user_id": user["id"]}, {"$set": {"rent_tracking": tr}})
     prop["rent_tracking"] = tr
