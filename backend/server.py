@@ -96,21 +96,30 @@ def verify_password(plain: str, hashed: str) -> bool:
     return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
 
 def create_access_token(user_id: str, email: str) -> str:
+    now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
         "email": email,
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=60),
+        "iat": int(now.timestamp()),
+        "exp": now + timedelta(minutes=60),
         "type": "access",
     }
     return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
 
 def create_refresh_token(user_id: str) -> str:
+    now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
-        "exp": datetime.now(timezone.utc) + timedelta(days=7),
+        "iat": int(now.timestamp()),
+        "exp": now + timedelta(days=7),
         "type": "refresh",
     }
     return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
+
+def _token_revoked(payload: dict, user: dict) -> bool:
+    """Token wystawiony przed ostatnią zmianą hasła jest nieważny (wylogowanie z innych urządzeń)."""
+    changed = user.get("password_changed_at")
+    return bool(changed) and int(payload.get("iat", 0)) < int(changed)
 
 INDEXES = {
     "users": [IndexModel([("email", ASCENDING)], name="email", unique=True)],
@@ -270,6 +279,9 @@ async def get_current_user(request: Request) -> dict:
     user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0, "password_hash": 0})
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    if _token_revoked(payload, user):
+        raise HTTPException(status_code=401, detail="Sesja wygasła po zmianie hasła. Zaloguj się ponownie.")
+    user.pop("password_changed_at", None)
     return user
 
 async def get_verified_user(user: dict = Depends(get_current_user)) -> dict:
@@ -355,8 +367,8 @@ async def refresh(request: Request, response: Response):
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
     user = await db.users.find_one({"id": payload["sub"]}, {"_id": 0})
-    if not user:
-        raise HTTPException(status_code=401, detail="User not found")
+    if not user or _token_revoked(payload, user):
+        raise HTTPException(status_code=401, detail="Not authenticated")
     response.set_cookie("access_token", create_access_token(user["id"], user["email"]),
                         httponly=True, secure=True, samesite="none", max_age=3600, path="/")
     return {"ok": True}
@@ -364,10 +376,10 @@ async def refresh(request: Request, response: Response):
 # ---------------- Leads (landing form) ----------------
 
 class LeadIn(BaseModel):
-    name: str
-    email: str
-    user_type: str
-    message: Optional[str] = ""
+    name: str = Field(min_length=1, max_length=200)
+    email: EmailStr
+    user_type: str = Field(max_length=100)
+    message: Optional[str] = Field("", max_length=2000)
 
 @api_router.post("/leads")
 async def create_lead(data: LeadIn):
@@ -1075,7 +1087,8 @@ async def reset_password(data: ResetPasswordRequest):
         raise invalid
     await db.users.update_one(
         {"id": record["user_id"]},
-        {"$set": {"password_hash": hash_password(data.password), "email_verified": True}},
+        {"$set": {"password_hash": hash_password(data.password), "email_verified": True,
+                  "password_changed_at": int(datetime.now(timezone.utc).timestamp())}},
     )
     # token jest jednorazowy; czyścimy też blokady logowania
     await db.password_resets.delete_many({"user_id": record["user_id"]})
