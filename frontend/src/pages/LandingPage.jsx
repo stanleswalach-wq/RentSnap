@@ -1,252 +1,284 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import axios from "axios";
-import { toast } from "sonner";
-import { useAuth, formatApiError } from "@/context/AuthContext";
+import { Check, Minus, Plus } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const CONTACT = "kontakt@lokumpdf.pl";
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
 
-const IMG_LANDLORD = "https://images.unsplash.com/photo-1609921141835-710b7fa6e438?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzR8MHwxfHNlYXJjaHwyfHxzbWFydHBob25lJTIwZGFzaGJvYXJkJTIwYXBwJTIwbWluaW1hbHxlbnwwfHx8fDE3OTM5OTI1MTV8MA&ixlib=rb-4.1.0&q=85";
-const IMG_INVESTOR = "https://images.unsplash.com/photo-1551288049-bebda4e38f71?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1ODh8MHwxfHNlYXJjaHwxfHxsYXB0b3AlMjBkYXNoYm9hcmQlMjBhcHAlMjBtaW5pbWFsfGVufDB8fHx8MTc5Mzk5MjUxNXww&ixlib=rb-4.1.0&q=85";
-const IMG_AGENCY = "https://images.unsplash.com/photo-1681949103006-70066fb25dfe?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDR8MHwxfHNlYXJjaHwyfHxyZWFsJTIwZXN0YXRlJTIwb2ZmaWNlJTIwdGVhbXdvcmt8ZW58MHx8fHwxNzkzOTkyNTE1fDA&ixlib=rb-4.1.0&q=85";
-
-const MQ_ITEMS = [
-  "UMOWA NAJMU", "PROTOKÓŁ ZDAWCZO-ODBIORCZY", "POTWIERDZENIE KAUCJI",
-  "ROZLICZENIE MEDIÓW", "DLA WŁAŚCICIELI I AGENCJI", "BŁYSKAWICZNY EKSPORT PDF",
+// Kolejne momenty najmu i to, co aplikacja robi w każdym z nich
+const MOMENTS = [
+  {
+    when: "Przed podpisaniem",
+    title: "Umowa bez przepisywania danych",
+    desc: "Wpisujesz lokal i najemcę raz, a dane podstawiają się do kolejnych dokumentów. Umowę zwykłą lub okazjonalną pobierasz jako PDF.",
+    items: ["Umowa najmu", "Potwierdzenie kaucji", "Pakiet dla notariusza"],
+    testid: "feature-lease",
+  },
+  {
+    when: "W dniu wydania kluczy",
+    title: "Protokół, do którego można wrócić",
+    desc: "Stan mieszkania, liczniki i zdjęcia trafiają do jednego dokumentu, który obie strony podpisują na ekranie telefonu.",
+    items: ["Protokół ze zdjęciami", "Stany liczników"],
+    testid: "feature-protocol",
+  },
+  {
+    when: "Co miesiąc",
+    title: "Wiesz, kto zapłacił",
+    desc: "Włączasz śledzenie czynszu, a dzień po terminie dostajesz pytanie na e-mail i odpowiadasz jednym kliknięciem. Zaległości widzisz na jednej liście, a wezwanie do zapłaty przygotujesz w panelu.",
+    items: ["Czynsze i zaległości", "Rozliczenie mediów", "Wezwanie do zapłaty"],
+    testid: "feature-rent",
+  },
+  {
+    when: "Raz w roku",
+    title: "Podatek policzony z Twoich wpłat",
+    desc: "Aplikacja sumuje otrzymany czynsz i szacuje ryczałt. Ustawisz też przypomnienie mailowe o PIT-28 albo o końcu umowy.",
+    items: ["Szacunek ryczałtu", "Przypomnienia mailowe", "Aneks do umowy"],
+    testid: "feature-tax",
+  },
+  {
+    when: "Przy wyprowadzce",
+    title: "Kaucja rozliczona co do złotówki",
+    desc: "Wpisujesz potrącenia, aplikacja uwzględnia waloryzację, a Ty dajesz najemcy czytelne rozliczenie w PDF. Możesz też ustawić przypomnienie o terminie zwrotu.",
+    items: ["Rozliczenie kaucji", "Protokół zdawczy"],
+    testid: "feature-deposit",
+  },
 ];
+
+const START_ITEMS = [
+  "1 lokal",
+  "Umowy najmu PDF bez limitu",
+  "Protokoły ze zdjęciami",
+  "Kaucja i rozliczenia mediów",
+  "2 aktywne przypomnienia mailowe",
+];
+
+const PRO_ITEMS = [
+  "Wszystko z planu Start i do 5 lokali",
+  "Czynsze i zaległości z pytaniem mailowym",
+  "Szacunek podatku od najmu",
+  "Pisma i pakiet dla notariusza",
+  "Do 100 przypomnień mailowych",
+  "Pierwszeństwo w odpowiedziach na maile",
+];
+
+const FAQ = [
+  {
+    q: "Czy teraz muszę za coś zapłacić?",
+    a: "Nie. Aplikacja działa w bezpłatnej wersji testowej i nie prosimy o dane karty. O wprowadzeniu opłat poinformujemy z wyprzedzeniem, a bez Twojej wyraźnej zgody niczego nie pobierzemy.",
+  },
+  {
+    q: "Czy dokumenty zastępują prawnika?",
+    a: "Nie. To ogólne wzory, a nie porada prawna. Przed podpisaniem sprawdź, czy treść pasuje do Twojej sytuacji. Jeśli masz wątpliwości, skonsultuj ją z prawnikiem.",
+  },
+  {
+    q: "Czy muszę coś instalować?",
+    a: "Nie. LOKUM.PDF działa w przeglądarce na telefonie i komputerze. Zakładasz konto, potwierdzasz e-mail i możesz tworzyć dokumenty.",
+  },
+  {
+    q: "Czy mogę pobrać albo usunąć swoje dane?",
+    a: "Tak. W zakładce „Konto i dane” pobierzesz kopię danych i usuniesz konto, kiedy zechcesz.",
+  },
+];
+
+function RentDemo() {
+  const [answer, setAnswer] = useState(null);
+
+  return (
+    <div className="bg-white text-ink rounded-lg p-6 sm:p-8 shadow-[0_24px_60px_-24px_rgba(18,17,16,0.55)]" data-testid="rent-demo">
+      <p className="text-sm text-ink/70 pb-4 mb-5 border-b border-ink/10">Przykładowa wiadomość z LOKUM.PDF</p>
+      <h2 className="font-display text-2xl sm:text-3xl">Czy czynsz wpłynął?</h2>
+      <dl className="mt-5 space-y-2 text-[15px]">
+        <div className="flex justify-between gap-4"><dt className="text-ink/70">Lokal</dt><dd className="font-semibold text-right">ul. Lipowa 4/12, Poznań</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-ink/70">Najemca</dt><dd className="font-semibold text-right">Anna Kowalska</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-ink/70">Termin</dt><dd className="font-semibold text-right">10 stycznia</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-ink/70">Kwota</dt><dd className="font-semibold text-right">2400 zł</dd></div>
+      </dl>
+      <div className="mt-6 min-h-[132px]" aria-live="polite">
+        {answer === null ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => setAnswer("paid")} data-testid="demo-paid" className={`bg-green-700 text-white font-semibold py-3.5 rounded hover:bg-green-800 transition-colors focus-visible:outline-ink ${FOCUS}`}>Tak, wpłynął</button>
+              <button type="button" onClick={() => setAnswer("unpaid")} data-testid="demo-unpaid" className={`bg-red-700 text-white font-semibold py-3.5 rounded hover:bg-red-800 transition-colors focus-visible:outline-ink ${FOCUS}`}>Nie wpłynął</button>
+            </div>
+            <p className="mt-4 text-sm text-ink/70">Kliknij i zobacz, co dzieje się dalej.</p>
+          </>
+        ) : (
+          <div data-testid="demo-result">
+            <p className={`font-semibold text-lg ${answer === "paid" ? "text-green-800" : "text-red-800"}`}>
+              {answer === "paid" ? "Styczeń opłacony" : "Styczeń na liście zaległości"}
+            </p>
+            <p className="mt-1.5 text-[15px] text-ink/80 leading-relaxed">
+              {answer === "paid"
+                ? "Wpłata jest zapisana, a kwota trafia do rocznego podsumowania podatku."
+                : "W panelu widzisz, kto i ile zalega, i możesz od razu przygotować wezwanie do zapłaty."}
+            </p>
+            <button type="button" onClick={() => setAnswer(null)} data-testid="demo-reset" className={`mt-3 text-sm font-semibold underline underline-offset-4 hover:text-accent focus-visible:outline-ink ${FOCUS}`}>Wróć do pytania</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PlanItems({ items, dark }) {
+  return (
+    <ul className={`mt-7 pt-7 border-t space-y-3.5 text-[15px] ${dark ? "border-ground/20" : "border-ink/15"}`}>
+      {items.map((item) => (
+        <li key={item} className="flex gap-3">
+          <Check size={18} strokeWidth={2.5} aria-hidden="true" className={`shrink-0 mt-0.5 ${dark ? "text-ground" : "text-accent"}`} />
+          <span>{item}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function LandingPage() {
   const { user } = useAuth();
-  const [form, setForm] = useState({ name: "", email: "", user_type: "Właściciel mieszkań (wynajem prywatny)" });
-  const [sending, setSending] = useState(false);
-
-  const submitLead = async (e) => {
-    e.preventDefault();
-    setSending(true);
-    try {
-      await axios.post(`${API}/leads`, form);
-      toast.success("Dziękujemy! Zgłoszenie przyjęte — odezwiemy się z dostępem do aplikacji.");
-      setForm({ name: "", email: "", user_type: "Właściciel mieszkań (wynajem prywatny)" });
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const inputDark =
-    "w-full bg-ink border border-ground/20 rounded px-4 py-3 text-sm text-ground focus:outline-none focus:border-accent placeholder:text-ground/40 transition-colors";
+  const appLink = user ? "/panel" : "/logowanie";
+  const ctaLabel = user ? "Otwórz panel" : "Załóż darmowe konto";
 
   return (
     <div className="bg-ground text-ink antialiased" data-testid="landing-page">
-      {/* HEADER */}
-      <header className="border-b border-ink/10 bg-ground sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-3" data-testid="brand-logo">
-            <svg className="w-7 h-7 text-ink" viewBox="0 0 28 28" fill="none">
+      <header className="bg-ground border-b border-ink/10 sticky top-0 z-40">
+        <div className="max-w-6xl mx-auto px-5 sm:px-6 h-[72px] flex items-center justify-between gap-4">
+          <Link to="/" className={`flex items-center gap-2.5 focus-visible:outline-accent ${FOCUS}`} data-testid="brand-logo">
+            <svg className="w-7 h-7 text-ink" viewBox="0 0 28 28" fill="none" aria-hidden="true">
               <rect x="2" y="2" width="24" height="24" rx="3" stroke="currentColor" strokeWidth="2.5" />
               <path d="M7 9h14M7 14h9M7 19h14" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
             </svg>
-            <span className="font-display text-2xl tracking-tight uppercase">LOKUM.PDF</span>
+            <span className="font-display text-xl sm:text-2xl">LOKUM.PDF</span>
           </Link>
-          <div className="flex items-center gap-6">
-            <a href="#funkcje" className="hidden md:inline-block text-xs uppercase tracking-[.14em] font-semibold hover:opacity-60 transition-opacity">Funkcje</a>
-            <a href="#cennik" className="hidden md:inline-block text-xs uppercase tracking-[.14em] font-semibold hover:opacity-60 transition-opacity">Cennik</a>
-            {user ? (
-              <Link to="/panel" data-testid="nav-dashboard-link" className="bg-ink text-ground text-xs uppercase tracking-[.14em] font-bold px-5 py-3 rounded hover:bg-coal transition-colors">
-                Otwórz panel
-              </Link>
-            ) : (
-              <Link to="/logowanie" data-testid="nav-login-link" className="bg-ink text-ground text-xs uppercase tracking-[.14em] font-bold px-5 py-3 rounded hover:bg-coal transition-colors">
-                Rozpocznij teraz
-              </Link>
-            )}
-          </div>
+          <nav className="flex items-center gap-7 text-[15px] font-semibold" aria-label="Główna">
+            <a href="#funkcje" className={`hidden md:inline-block hover:text-accent transition-colors focus-visible:outline-accent ${FOCUS}`}>Jak to działa</a>
+            <a href="#cennik" className={`hidden md:inline-block hover:text-accent transition-colors focus-visible:outline-accent ${FOCUS}`}>Cennik</a>
+            <a href="#pytania" className={`hidden md:inline-block hover:text-accent transition-colors focus-visible:outline-accent ${FOCUS}`}>Pytania</a>
+            <Link to={appLink} data-testid={user ? "nav-dashboard-link" : "nav-login-link"} className={`bg-ink text-ground px-5 py-2.5 rounded hover:bg-coal transition-colors focus-visible:outline-accent ${FOCUS}`}>
+              {user ? "Otwórz panel" : "Zaloguj się"}
+            </Link>
+          </nav>
         </div>
       </header>
 
-      {/* HERO */}
-      <section className="py-24 md:py-32 border-b border-ink/10">
-        <div className="max-w-6xl mx-auto px-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-end">
-            <div className="lg:col-span-8">
-              <span className="text-xs uppercase tracking-[.18em] font-bold text-accent block mb-4">Cała Polska · Platforma SaaS dla wynajmu</span>
-              <h1 className="font-display uppercase text-5xl md:text-7xl lg:text-[80px] leading-[0.92] tracking-tight">
-                <span className="ln"><span>Najem bez chaosu</span></span>
-                <span className="ln"><span>i bez papierologii.</span></span>
-              </h1>
-              <p className="mt-8 text-lg md:text-xl text-ink/80 max-w-xl leading-relaxed d1-fade">
-                Wszystkie dokumenty najmu i protokoły wygenerowane jako gotowy PDF w kilka minut.
+      <main>
+        <section className="bg-accent text-ground">
+          <div className="max-w-6xl mx-auto px-5 sm:px-6 py-14 sm:py-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center">
+            <div className="lg:col-span-7">
+              <h1 className="font-display text-[42px] sm:text-6xl lg:text-[62px] leading-[1.04]">Wynajmujesz mieszkanie? Przestań pilnować wszystkiego w głowie.</h1>
+              <p className="mt-7 text-lg sm:text-xl leading-relaxed max-w-xl">
+                LOKUM.PDF pyta, czy czynsz wpłynął, przypomina o terminach i przygotowuje umowy, protokoły oraz rozliczenia w PDF.
               </p>
-              <div className="mt-10 flex flex-wrap gap-4 items-center d1-fade">
-                <Link to="/logowanie" data-testid="hero-cta" className="bg-accent text-white text-xs uppercase tracking-[.16em] font-bold px-8 py-4 rounded hover:bg-accent-dark transition-colors">
-                  Wygeneruj umowę w 3 min
-                </Link>
-                <a href="#funkcje" data-testid="hero-secondary-cta" className="border border-ink/30 text-ink text-xs uppercase tracking-[.16em] font-bold px-7 py-4 rounded hover:border-ink transition-colors">
-                  Zobacz funkcje
-                </a>
+              <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-5">
+                <Link to={appLink} data-testid="hero-cta" className={`bg-ink text-ground text-lg font-semibold px-7 py-4 rounded hover:bg-night transition-colors focus-visible:outline-ground ${FOCUS}`}>{ctaLabel}</Link>
+                <a href="#funkcje" data-testid="hero-secondary-cta" className={`text-lg font-semibold underline underline-offset-[6px] decoration-2 decoration-ground/60 hover:decoration-ground focus-visible:outline-ground ${FOCUS}`}>Zobacz, jak to działa</a>
               </div>
+              <p className="mt-6 text-[15px]">Wersja testowa jest bezpłatna. Nie podajesz karty.</p>
             </div>
-            <div className="lg:col-span-4 bg-cream p-8 rounded border border-ink/10 d1-card">
-              <div className="font-mono-num text-xs uppercase tracking-widest text-ink/60 mb-2">Generowanie dokumentu</div>
-              <div className="font-display uppercase text-4xl mb-4">3 MINUTY</div>
-              <p className="text-xs text-ink/70 leading-relaxed mb-6">Wypełniasz intuicyjny formularz, system automatycznie sporządza komplet dokumentów.</p>
-              <div className="space-y-2 font-mono-num text-xs text-ink/80 border-t border-ink/10 pt-4">
-                <div className="flex justify-between"><span>Umowa najmu:</span><strong className="text-accent">Gotowa (PDF)</strong></div>
-                <div className="flex justify-between"><span>Protokół zdawczy:</span><strong className="text-accent">Gotowy (PDF)</strong></div>
-                <div className="flex justify-between"><span>Kaucja + media:</span><strong className="text-accent">Gotowe (PDF)</strong></div>
-              </div>
-            </div>
+            <div className="lg:col-span-5"><RentDemo /></div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* MARQUEE */}
-      <div className="overflow-hidden bg-ink text-ground py-4 border-y border-ink">
-        <div className="d1-mq text-xs uppercase tracking-[.25em] font-bold">
-          {[...MQ_ITEMS, ...MQ_ITEMS].map((item, i) => (
-            <span key={i} className="mx-6">• {item}</span>
-          ))}
-        </div>
-      </div>
+        <section id="funkcje" className="scroll-mt-[72px] py-20 sm:py-28">
+          <div className="max-w-6xl mx-auto px-5 sm:px-6">
+            <h2 className="font-display text-4xl sm:text-5xl leading-[1.05] max-w-3xl">Od pierwszej umowy do zwrotu kaucji</h2>
+            <p className="mt-5 text-lg text-ink/80 max-w-2xl leading-relaxed">Najem ma swoje stałe momenty. W każdym z nich masz gotowy dokument albo przypomnienie.</p>
+            <ol className="mt-14 border-t-2 border-ink">
+              {MOMENTS.map((m) => (
+                <li key={m.when} data-testid={m.testid} className="grid grid-cols-1 md:grid-cols-12 gap-x-8 gap-y-3 py-9 border-b border-ink/20">
+                  <p className="md:col-span-3 text-lg font-semibold text-accent">{m.when}</p>
+                  <div className="md:col-span-6">
+                    <h3 className="font-display text-2xl leading-tight">{m.title}</h3>
+                    <p className="mt-3 text-base text-ink/80 leading-relaxed max-w-[60ch]">{m.desc}</p>
+                  </div>
+                  <ul className="md:col-span-3 mt-2 md:mt-1 space-y-1.5 text-[15px] font-semibold">
+                    {m.items.map((item) => <li key={item}>{item}</li>)}
+                  </ul>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
 
-      {/* FEATURES / AUDIENCES */}
-      <section id="funkcje" className="py-24 md:py-32">
-        <div className="max-w-6xl mx-auto px-6">
-          <div className="mb-16">
-            <span className="text-xs uppercase tracking-[.18em] font-bold text-accent block mb-3">Dla kogo tworzymy</span>
-            <h2 className="font-display uppercase text-4xl md:text-5xl max-w-2xl">Prostota dla właścicieli, skala dla agencji nieruchomości.</h2>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {[
-              { title: "Właściciele mieszkań", desc: "Wynajmujesz 1 lub 2 lokale? Przygotuj umowę, protokół i potwierdzenie kaucji w telefonie i miej spokój na lata.", img: IMG_LANDLORD, cap: "Panel wynajmującego", testid: "feature-landlord" },
-              { title: "Inwestorzy Premium", desc: "Zarządzaj teczką lokali i generuj standaryzowane protokoły ze zdjęciami liczników i podpisami cyfrowymi.", img: IMG_INVESTOR, cap: "Moduł inwestora", testid: "feature-investor" },
-              { title: "Agencje i Pośrednicy", desc: "Komplet dokumentów — umowa z klauzulami, protokół, rozliczenie mediów — podpisany od ręki u klienta.", img: IMG_AGENCY, cap: "Tryb biura nieruchomości", testid: "feature-agency" },
-            ].map((f) => (
-              <div key={f.title} data-testid={f.testid} className="p-8 bg-cream rounded border border-ink/10 flex flex-col justify-between hover:border-ink/30 transition-colors">
-                <div>
-                  <h3 className="font-display uppercase text-2xl mb-3">{f.title}</h3>
-                  <p className="text-sm text-ink/75 leading-relaxed">{f.desc}</p>
-                </div>
-                <figure className="mt-8 aspect-[16/9] rounded overflow-hidden border border-ink/10 relative">
-                  <img src={f.img} alt={f.cap} className="w-full h-full object-cover" loading="lazy" />
-                  <figcaption className="absolute bottom-0 left-0 right-0 bg-ground/90 backdrop-blur text-[10px] uppercase tracking-wider text-ink/70 font-mono-num px-3 py-2">{f.cap}</figcaption>
-                </figure>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* PRICING */}
-      <section id="cennik" className="py-24 md:py-32 bg-cream border-t border-ink/10">
-        <div className="max-w-6xl mx-auto px-6">
-          <div className="text-center max-w-xl mx-auto mb-10">
-            <span className="text-xs uppercase tracking-[.18em] font-bold text-accent block mb-3">Plany w przygotowaniu</span>
-            <h2 className="font-display uppercase text-4xl md:text-5xl">Plany na przyszłość</h2>
-          </div>
-          <div className="max-w-2xl mx-auto mb-12 p-4 rounded border border-accent/30 bg-accent/10 text-sm text-center text-ink/80" data-testid="pricing-beta-notice">
-            Obecnie aplikacja działa w <strong>bezpłatnej wersji testowej</strong>. Poniższe plany są dopiero planowane,
-            nie są jeszcze dostępne i nie pobieramy za nie żadnych opłat.
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
-            <div className="p-8 bg-ground rounded border border-ink/15 flex flex-col justify-between" data-testid="plan-starter">
-              <div>
-                <span className="text-xs uppercase tracking-widest font-bold text-ink/60">Start</span>
-                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">0 zł</div>
-                <p className="text-xs text-ink/70 mb-6">Dla osób wynajmujących jedno mieszkanie.</p>
-                <ul className="space-y-3 text-sm text-ink/85 border-t border-ink/10 pt-6">
-                  <li>✓ 1 lokal</li>
-                  <li>✓ Umowy najmu PDF bez limitu</li>
-                  <li>✓ Protokoły zdawczo-odbiorcze ze zdjęciami</li>
-                  <li>✓ Kaucja i rozliczenia mediów</li>
-                  <li>✓ 2 aktywne przypomnienia mailowe</li>
-                </ul>
-              </div>
-              <Link to="/logowanie" data-testid="plan-starter-cta" className="mt-8 block text-center border border-ink text-ink text-xs uppercase tracking-[.14em] font-bold py-3.5 rounded hover:bg-ink hover:text-ground transition-colors">Wypróbuj bezpłatnie</Link>
-            </div>
-            <div className="p-8 bg-ink text-ground rounded border border-ink flex flex-col justify-between shadow-xl" data-testid="plan-pro">
-              <div>
-                <div className="flex justify-between items-center">
-                  <span className="text-xs uppercase tracking-widest font-bold text-accent">Wynajmujący</span>
-                  <span className="text-[10px] uppercase font-bold tracking-wider bg-accent text-white px-2.5 py-1 rounded">W planach</span>
-                </div>
-                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">19 zł <span className="text-base font-normal text-ground/70">/miesiąc (planowana cena)</span></div>
-                <p className="text-sm font-semibold mb-3" data-testid="plan-pro-yearly">albo 149 zł za rok, czyli 79 zł taniej</p>
-                <p className="text-xs text-ground/70 mb-6">Dla osób, które chcą mieć czynsze i terminy pod kontrolą.</p>
-                <ul className="space-y-3 text-sm text-ground/85 border-t border-ground/15 pt-6">
-                  <li>✓ Wszystko z planu Start i do 5 lokali</li>
-                  <li>✓ Czynsze i zaległości z mailem „czy czynsz wpłynął?”</li>
-                  <li>✓ Szacunek podatku od najmu</li>
-                  <li>✓ Pisma i pakiet dla notariusza</li>
-                  <li>✓ Do 100 przypomnień mailowych</li>
-                  <li>✓ Pierwszeństwo w odpowiedziach na maile</li>
-                </ul>
-              </div>
-              <Link to="/logowanie" data-testid="plan-pro-cta" className="mt-8 block text-center bg-accent text-white text-xs uppercase tracking-[.14em] font-bold py-3.5 rounded hover:bg-accent-dark transition-colors">Wypróbuj bezpłatnie</Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* HONEST PROOF PLACEHOLDER */}
-      <section className="py-20 border-t border-ink/10">
-        <div className="max-w-6xl mx-auto px-6">
-          <div className="p-8 rounded border border-dashed border-ink/25 text-center bg-cream/50" data-testid="proof-placeholder">
-            <span className="text-xs uppercase tracking-[.18em] font-bold text-ink/60 block mb-2">Opinie pierwszych użytkowników</span>
-            <p className="text-sm text-ink/70 font-medium">Zbieramy opinie od pierwszych użytkowników wersji testowej. Chcesz pomóc? Napisz do nas: kontakt@lokumpdf.pl.</p>
-          </div>
-        </div>
-      </section>
-
-      {/* CONTACT / LEAD FORM */}
-      <section id="kontakt" className="py-24 md:py-32 bg-ink text-ground">
-        <div className="max-w-4xl mx-auto px-6">
-          <div className="text-center mb-12">
-            <span className="text-xs uppercase tracking-[.18em] font-bold text-accent block mb-3">Zacznij zarabiać na najmie</span>
-            <h2 className="font-display uppercase text-4xl md:text-5xl">Dołącz do wczesnego dostępu</h2>
-            <p className="mt-4 text-sm text-ground/70 max-w-lg mx-auto">Wypełnij krótki formularz · otrzymasz dostęp do wersji testowej.</p>
-          </div>
-          <form onSubmit={submitLead} data-testid="lead-form" className="bg-coal p-8 md:p-10 rounded-lg border border-ground/10 space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <label className="block text-xs uppercase tracking-wider font-semibold text-ground/80 mb-2">Imię i nazwisko</label>
-                <input required data-testid="lead-name-input" type="text" placeholder="Jan Kowalski" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputDark} />
-              </div>
-              <div>
-                <label className="block text-xs uppercase tracking-wider font-semibold text-ground/80 mb-2">Adres e-mail</label>
-                <input required data-testid="lead-email-input" type="email" placeholder="jan@domena.pl" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputDark} />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs uppercase tracking-wider font-semibold text-ground/80 mb-2">Kim jesteś?</label>
-              <select data-testid="lead-type-select" value={form.user_type} onChange={(e) => setForm({ ...form, user_type: e.target.value })} className={inputDark}>
-                <option>Właściciel mieszkań (wynajem prywatny)</option>
-                <option>Inwestor (pakiet kilku lokali)</option>
-                <option>Biuro / Agencja nieruchomości</option>
-              </select>
-            </div>
-            <button type="submit" disabled={sending} data-testid="lead-submit-button" className="w-full bg-accent text-white font-display uppercase tracking-wider text-base py-4 rounded hover:bg-accent-dark transition-colors disabled:opacity-50">
-              {sending ? "Wysyłanie..." : "Uzyskaj dostęp do aplikacji"}
-            </button>
-            <p className="text-xs text-ground/60 leading-relaxed text-center" data-testid="lead-privacy-note">
-              Wysyłając formularz, przekazujesz swoje dane, aby otrzymać odpowiedź na zgłoszenie. Szczegóły w{" "}
-              <Link to="/polityka-prywatnosci" className="underline hover:text-ground">polityce prywatności</Link>.
+        <section id="cennik" className="scroll-mt-[72px] py-20 sm:py-28 bg-cream">
+          <div className="max-w-6xl mx-auto px-5 sm:px-6">
+            <h2 className="font-display text-4xl sm:text-5xl leading-[1.05]">Zacznij od jednego lokalu za darmo</h2>
+            <p className="mt-5 text-lg text-ink/80 max-w-2xl leading-relaxed" data-testid="pricing-beta-notice">
+              Teraz trwa <strong>bezpłatna wersja testowa</strong> i masz dostęp do wszystkich funkcji. Poniższe plany i ceny są planowane. Nie pobieramy jeszcze żadnych opłat.
             </p>
-          </form>
-        </div>
-      </section>
+            <div className="mt-12 grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
+              <div className="md:col-span-5 p-7 sm:p-9 bg-ground rounded-lg flex flex-col" data-testid="plan-starter">
+                <h3 className="text-xl font-bold">Start</h3>
+                <p className="mt-1 text-[15px] text-ink/75">Dla osób z jednym mieszkaniem</p>
+                <p className="mt-7 font-display text-5xl">0 zł</p>
+                <p className="mt-2 text-[15px] text-ink/75">bez limitu czasu</p>
+                <PlanItems items={START_ITEMS} />
+                <div className="mt-auto pt-9">
+                  <Link to={appLink} data-testid="plan-starter-cta" className={`block text-center border-2 border-ink font-semibold py-3.5 rounded hover:bg-ink hover:text-ground transition-colors focus-visible:outline-accent ${FOCUS}`}>{ctaLabel}</Link>
+                </div>
+              </div>
+              <div className="md:col-span-7 p-7 sm:p-9 bg-ink text-ground rounded-lg flex flex-col" data-testid="plan-pro">
+                <h3 className="text-xl font-bold">Wynajmujący</h3>
+                <p className="mt-1 text-[15px] text-ground/80">Dla osób, które chcą mieć czynsze i terminy pod kontrolą</p>
+                <p className="mt-7 font-display text-5xl">19 zł <span className="font-sans text-lg font-normal tracking-normal" style={{ fontFamily: "Archivo, sans-serif" }}>miesięcznie</span></p>
+                <p className="mt-2 text-[15px] text-ground/80" data-testid="plan-pro-yearly">albo 149 zł za rok, czyli 79 zł taniej</p>
+                <PlanItems items={PRO_ITEMS} dark />
+                <div className="mt-auto pt-9">
+                  <Link to={appLink} data-testid="plan-pro-cta" className={`block text-center bg-accent text-white font-semibold py-4 rounded hover:bg-accent-dark transition-colors focus-visible:outline-ground ${FOCUS}`}>{user ? "Otwórz panel" : "Wypróbuj teraz za darmo"}</Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
-      {/* FOOTER */}
-      <footer className="py-12 bg-night text-ground/60 border-t border-ground/10 text-xs">
-        <div className="max-w-6xl mx-auto px-6 flex flex-col md:flex-row justify-between items-center gap-4">
-          <div className="font-display uppercase text-sm text-ground">LOKUM.PDF · SAAS DLA NAJMU W POLSCE</div>
-          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2" data-testid="footer-links">
+        <section id="pytania" className="scroll-mt-[72px] py-20 sm:py-28">
+          <div className="max-w-6xl mx-auto px-5 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10">
+            <div className="lg:col-span-4">
+              <h2 className="font-display text-4xl leading-[1.05]">Zanim założysz konto</h2>
+              <p className="mt-5 text-base text-ink/80 leading-relaxed">
+                Nie ma tu Twojego pytania? Napisz na{" "}
+                <a href={`mailto:${CONTACT}`} className={`font-semibold underline underline-offset-4 hover:text-accent focus-visible:outline-accent ${FOCUS}`}>{CONTACT}</a>.
+              </p>
+            </div>
+            <div className="lg:col-span-8 border-t-2 border-ink" data-testid="faq">
+              {FAQ.map((f) => (
+                <details key={f.q} className="group border-b border-ink/20">
+                  <summary className={`flex items-center justify-between gap-6 py-5 text-lg font-semibold cursor-pointer list-none [&::-webkit-details-marker]:hidden hover:text-accent focus-visible:outline-accent ${FOCUS}`}>
+                    {f.q}
+                    <Plus size={20} aria-hidden="true" className="shrink-0 group-open:hidden" />
+                    <Minus size={20} aria-hidden="true" className="shrink-0 hidden group-open:block" />
+                  </summary>
+                  <p className="pb-6 text-base text-ink/80 leading-relaxed max-w-[65ch]">{f.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="kontakt" className="scroll-mt-[72px] bg-ink text-ground py-20 sm:py-24">
+          <div className="max-w-6xl mx-auto px-5 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-end">
+            <div className="lg:col-span-8">
+              <h2 className="font-display text-4xl sm:text-5xl leading-[1.05]">Dodaj pierwszy lokal i sprawdź na swoim najmie</h2>
+              <p className="mt-5 text-lg text-ground/80 leading-relaxed max-w-2xl">
+                Szukamy pierwszych użytkowników, którzy powiedzą nam wprost, co działa, a co trzeba poprawić. Opinie wysyłaj na{" "}
+                <a href={`mailto:${CONTACT}`} className={`underline underline-offset-4 hover:text-white focus-visible:outline-ground ${FOCUS}`}>{CONTACT}</a>.
+              </p>
+            </div>
+            <div className="lg:col-span-4 lg:text-right">
+              <Link to={appLink} data-testid="final-cta" className={`inline-block bg-accent text-white text-lg font-semibold px-7 py-4 rounded hover:bg-accent-dark transition-colors focus-visible:outline-ground ${FOCUS}`}>{ctaLabel}</Link>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="bg-night text-ground/75 text-sm">
+        <div className="max-w-6xl mx-auto px-5 sm:px-6 py-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
+          <div className="font-display text-base text-ground">LOKUM.PDF</div>
+          <div className="flex flex-wrap gap-x-7 gap-y-3" data-testid="footer-links">
             <Link to="/regulamin" className="hover:text-ground transition-colors">Regulamin</Link>
             <Link to="/polityka-prywatnosci" className="hover:text-ground transition-colors">Polityka prywatności</Link>
-            <a href="mailto:kontakt@lokumpdf.pl" className="hover:text-ground transition-colors">kontakt@lokumpdf.pl</a>
+            <a href={`mailto:${CONTACT}`} className="hover:text-ground transition-colors">{CONTACT}</a>
           </div>
-          <div>Wszystkie prawa zastrzeżone. Proste generowanie umów i protokołów PDF.</div>
         </div>
       </footer>
     </div>
