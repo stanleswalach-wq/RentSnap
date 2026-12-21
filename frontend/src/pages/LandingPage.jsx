@@ -171,7 +171,8 @@ export default function LandingPage() {
                   <span className="text-xs uppercase tracking-widest font-bold text-accent">Wynajmujący</span>
                   <span className="text-[10px] uppercase font-bold tracking-wider bg-accent text-white px-2.5 py-1 rounded">W planach</span>
                 </div>
-                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">149 zł <span className="text-base font-normal text-ground/70">/rok (planowana cena)</span></div>
+                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">19 zł <span className="text-base font-normal text-ground/70">/miesiąc (planowana cena)</span></div>
+                <p className="text-sm font-semibold mb-3" data-testid="plan-pro-yearly">albo 149 zł za rok, czyli 79 zł taniej</p>
                 <p className="text-xs text-ground/70 mb-6">Dla osób, które chcą mieć czynsze i terminy pod kontrolą.</p>
                 <ul className="space-y-3 text-sm text-ground/85 border-t border-ground/15 pt-6">
                   <li>✓ Wszystko z planu Start i do 5 lokali</li>
