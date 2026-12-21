@@ -302,7 +302,7 @@ function TaxSummary() {
     setTax(null);
     axios.get(`${API}/rent/tax`, { ...cfg, params: { year } })
       .then((r) => setTax(r.data))
-      .catch(() => { setTax(false); toast.error("Nie udało się wczytać podsumowania."); });
+      .catch((err) => { setTax(false); toast.error(formatApiError(err.response?.data?.detail, "Nie udało się wczytać podsumowania.")); });
   }, [year]);
 
   const deadlineFuture = tax && tax.pit28_deadline >= todayIso();

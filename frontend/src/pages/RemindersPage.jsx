@@ -91,7 +91,7 @@ export default function RemindersPage() {
       await axios.put(`${API}/reminders/${r.id}`, { done }, { withCredentials: true });
       await load();
     } catch (err) {
-      toast.error("Nie udało się zapisać zmiany.");
+      toast.error(formatApiError(err.response?.data?.detail, "Nie udało się zapisać zmiany."));
     }
   };
 

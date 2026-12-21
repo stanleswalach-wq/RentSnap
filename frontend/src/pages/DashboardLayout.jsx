@@ -101,7 +101,7 @@ export default function DashboardLayout() {
 
         <div className="hidden md:block p-5 border-t border-ground/10">
           <div className="text-xs text-ground/60 mb-1 truncate" data-testid="dash-user-email">{user?.email}</div>
-          <div className="text-[10px] uppercase tracking-wider text-accent font-bold mb-3">Plan: {user?.plan === "trial" ? "Testowy" : user?.plan}</div>
+          <div className="text-[10px] uppercase tracking-wider text-accent font-bold mb-3">Plan: {user?.plan_label || "Testowy"}</div>
           <button onClick={handleLogout} data-testid="logout-button" className="inline-flex items-center gap-2 text-xs text-ground/60 hover:text-ground transition-colors">
             <LogOut size={14} /> Wyloguj się
           </button>

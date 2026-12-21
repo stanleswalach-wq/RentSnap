@@ -290,6 +290,57 @@ async def get_verified_user(user: dict = Depends(get_current_user)) -> dict:
         raise HTTPException(status_code=403, detail="Potwierdź adres e-mail, aby generować dokumenty. Link wysłaliśmy na Twój adres.")
     return user
 
+# ---------------- Plany ----------------
+# Limity działają dopiero po ustawieniu PAID_PLANS_ENABLED=1 na serwerze.
+# Do tego czasu każde konto ma pełny dostęp (bezpłatna wersja testowa).
+# Płatny plan na koncie: plan="premium" oraz plan_until (data ISO, UTC).
+START_MAX_PROPERTIES = 1
+PREMIUM_MAX_PROPERTIES = 5
+START_MAX_REMINDERS = 2
+
+def _plans_enabled() -> bool:
+    return os.environ.get("PAID_PLANS_ENABLED", "0") == "1"
+
+def _has_active_premium(user: dict) -> bool:
+    if user.get("plan") != "premium":
+        return False
+    try:
+        until = datetime.fromisoformat(str(user.get("plan_until") or ""))
+    except ValueError:
+        return False
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=timezone.utc)
+    return until > datetime.now(timezone.utc)
+
+def _has_full_access(user: dict) -> bool:
+    return not _plans_enabled() or _has_active_premium(user)
+
+def _plan_label(user: dict) -> str:
+    if _has_active_premium(user):
+        return "Wynajmujący"
+    return "Start" if _plans_enabled() else "Testowy"
+
+def _require_premium(user: dict, feature: str) -> None:
+    if not _has_full_access(user):
+        raise HTTPException(status_code=402, detail=f"{feature}: ta funkcja jest dostępna w planie Wynajmujący.")
+
+async def _check_property_limit(user: dict) -> None:
+    if not _plans_enabled():
+        return
+    premium = _has_active_premium(user)
+    limit = PREMIUM_MAX_PROPERTIES if premium else START_MAX_PROPERTIES
+    if await db.properties.count_documents({"user_id": user["id"]}) >= limit:
+        raise HTTPException(status_code=402, detail=(
+            f"Plan Wynajmujący obejmuje do {PREMIUM_MAX_PROPERTIES} lokali." if premium
+            else f"Plan Start obejmuje {START_MAX_PROPERTIES} lokal. W planie Wynajmujący dodasz do {PREMIUM_MAX_PROPERTIES} lokali."))
+
+async def _check_reminder_limit(user: dict) -> None:
+    if _has_full_access(user):
+        return
+    if await db.reminders.count_documents({"user_id": user["id"], "done": {"$ne": True}}) >= START_MAX_REMINDERS:
+        raise HTTPException(status_code=402, detail=(
+            f"Plan Start obejmuje {START_MAX_REMINDERS} aktywne przypomnienia. Więcej ustawisz w planie Wynajmujący."))
+
 def _set_auth_cookies(response: Response, user_id: str, email: str) -> None:
     response.set_cookie("access_token", create_access_token(user_id, email),
                         httponly=True, secure=True, samesite="none", max_age=3600, path="/")
@@ -320,7 +371,7 @@ async def register(data: RegisterIn, response: Response, background_tasks: Backg
         _send_email_sync, email, "Potwierdź adres e-mail - LOKUM.PDF",
         _verification_email_html(user["name"], _verification_link(token), welcome=True),
     )
-    return {k: v for k, v in user.items() if k not in ("password_hash", "_id")}
+    return {**{k: v for k, v in user.items() if k not in ("password_hash", "_id")}, "plan_label": _plan_label(user)}
 
 @api_router.post("/auth/login")
 async def login(data: LoginIn, request: Request, response: Response):
@@ -343,7 +394,7 @@ async def login(data: LoginIn, request: Request, response: Response):
         raise HTTPException(status_code=401, detail="Nieprawidłowy e-mail lub hasło")
     await db.login_attempts.delete_one({"identifier": identifier})
     _set_auth_cookies(response, user["id"], email)
-    return {k: v for k, v in user.items() if k not in ("password_hash", "_id")}
+    return {**{k: v for k, v in user.items() if k not in ("password_hash", "_id")}, "plan_label": _plan_label(user)}
 
 @api_router.post("/auth/logout")
 async def logout(response: Response):
@@ -353,7 +404,7 @@ async def logout(response: Response):
 
 @api_router.get("/auth/me")
 async def me(user: dict = Depends(get_current_user)):
-    return user
+    return {**user, "plan_label": _plan_label(user)}
 
 @api_router.post("/auth/refresh")
 async def refresh(request: Request, response: Response):
@@ -480,6 +531,7 @@ async def list_properties(user: dict = Depends(get_current_user)):
 async def create_property(data: PropertyIn, user: dict = Depends(get_current_user)):
     if not data.address.strip():
         raise HTTPException(status_code=400, detail="Adres lokalu jest wymagany")
+    await _check_property_limit(user)
     doc = {
         "id": str(uuid.uuid4()),
         "user_id": user["id"],
@@ -761,6 +813,7 @@ class LetterIn(BaseModel):
 
 @api_router.post("/documents/letter")
 async def letter_pdf(data: LetterIn, user: dict = Depends(get_verified_user)):
+    _require_premium(user, "Pisma")
     if data.kind not in LETTER_KINDS:
         raise HTTPException(status_code=422, detail="Nieznany rodzaj pisma")
     if data.kind == "podwyzka" and data.occasional:
@@ -801,6 +854,7 @@ def _cap_strings(d: dict, limit: int = 2000) -> dict:
 
 @api_router.post("/documents/notary-pack")
 async def notary_pack_pdf(data: NotaryPackIn, user: dict = Depends(get_verified_user)):
+    _require_premium(user, "Pakiet dla notariusza")
     pdf = generate_notary_pack_pdf(_cap_strings(data.model_dump()))
     return pdf_response(pdf, "najem-okazjonalny-pakiet-notarialny.pdf")
 
@@ -819,6 +873,7 @@ class VacateDemandIn(BaseModel):
 
 @api_router.post("/documents/vacate-demand")
 async def vacate_demand_pdf(data: VacateDemandIn, user: dict = Depends(get_verified_user)):
+    _require_premium(user, "Pisma")
     pdf = generate_vacate_demand_pdf(_cap_strings(data.model_dump()))
     return pdf_response(pdf, "zadanie-oproznienia-lokalu.pdf")
 
@@ -1195,6 +1250,7 @@ async def create_reminder(data: ReminderIn, user: dict = Depends(get_verified_us
         raise HTTPException(status_code=400, detail="Nieznany rodzaj przypomnienia")
     if await db.reminders.count_documents({"user_id": user["id"]}) >= MAX_REMINDERS_PER_USER:
         raise HTTPException(status_code=400, detail="Osiągnięto limit przypomnień. Usuń nieaktualne.")
+    await _check_reminder_limit(user)
     due = _parse_due(data.due_date, not_before=_warsaw_now().date())
     offsets = _clean_offsets(data.offsets, data.kind)
     title = (data.title or "").strip()[:120] or REMINDER_KINDS[data.kind]["label"]
@@ -1232,6 +1288,8 @@ async def update_reminder(reminder_id: str, data: ReminderUpdateIn, user: dict =
     if data.note is not None:
         upd["note"] = data.note.strip()[:500]
     if data.done is not None:
+        if cur.get("done") and not data.done:
+            await _check_reminder_limit(user)
         upd["done"] = bool(data.done)
     if data.due_date is not None or data.offsets is not None:
         due = _parse_due(data.due_date, not_before=_warsaw_now().date()) if data.due_date is not None else date_type.fromisoformat(cur["due_date"])
@@ -1543,6 +1601,8 @@ async def rent_overview(user: dict = Depends(get_current_user)):
 
 @api_router.put("/rent/properties/{prop_id}")
 async def rent_set_tracking(prop_id: str, data: RentTrackingIn, user: dict = Depends(get_current_user)):
+    if data.enabled:  # wyłączyć śledzenie można zawsze
+        _require_premium(user, "Śledzenie czynszów")
     prop = await _own_property(user, prop_id)
     today = _warsaw_now().date()
     amount = _check_rent_amount(_parse_amount(data.amount))
@@ -1599,12 +1659,14 @@ async def _mark_payment(user: dict, prop: dict, period: str, status: str, paid_d
 
 @api_router.post("/rent/payments/mark")
 async def rent_mark(data: RentMarkIn, user: dict = Depends(get_current_user)):
+    _require_premium(user, "Śledzenie czynszów")
     prop = await _own_property(user, data.property_id)
     return await _mark_payment(user, prop, data.period, data.status, data.paid_date, data.paid_amount)
 
 @api_router.post("/rent/payments/bulk-paid")
 async def rent_bulk_paid(data: RentBulkIn, user: dict = Depends(get_current_user)):
     """Uzupełnienie wcześniejszych miesięcy jako opłaconych (np. na potrzeby podsumowania podatkowego)."""
+    _require_premium(user, "Śledzenie czynszów")
     prop = await _own_property(user, data.property_id)
     today = _warsaw_now().date()
     if data.from_period > data.to_period:
@@ -1644,6 +1706,7 @@ async def rent_delete_range(data: RentRangeIn, user: dict = Depends(get_current_
 
 @api_router.get("/rent/tax")
 async def rent_tax(year: Optional[int] = None, user: dict = Depends(get_current_user)):
+    _require_premium(user, "Szacunek podatku od najmu")
     today = _warsaw_now().date()
     year = year or today.year
     if not 2000 <= year <= today.year + 1:
@@ -1741,8 +1804,8 @@ async def process_rent(now: Optional[datetime] = None) -> int:
             )
             if not claimed:
                 continue
-            user = await db.users.find_one({"id": rec["user_id"]}, {"_id": 0, "email": 1, "email_verified": 1})
-            if not user or user.get("email_verified") is False:
+            user = await db.users.find_one({"id": rec["user_id"]}, {"_id": 0, "email": 1, "email_verified": 1, "plan": 1, "plan_until": 1})
+            if not user or user.get("email_verified") is False or not _has_full_access(user):
                 await db.rent_payments.update_one({"id": rec["id"]}, {"$unset": {"lock_until": ""}})
                 continue
             raw = secrets.token_urlsafe(24)

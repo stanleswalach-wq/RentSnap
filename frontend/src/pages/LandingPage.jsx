@@ -152,13 +152,15 @@ export default function LandingPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-4xl mx-auto">
             <div className="p-8 bg-ground rounded border border-ink/15 flex flex-col justify-between" data-testid="plan-starter">
               <div>
-                <span className="text-xs uppercase tracking-widest font-bold text-ink/60">Właściciel</span>
-                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">49 PLN <span className="text-base font-normal">/miesiąc (planowana cena)</span></div>
-                <p className="text-xs text-ink/70 mb-6">Dla osób prywatnych wynajmujących do 3 mieszkań.</p>
+                <span className="text-xs uppercase tracking-widest font-bold text-ink/60">Start</span>
+                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">0 zł</div>
+                <p className="text-xs text-ink/70 mb-6">Dla osób wynajmujących jedno mieszkanie.</p>
                 <ul className="space-y-3 text-sm text-ink/85 border-t border-ink/10 pt-6">
-                  <li>✓ Nielimitowane umowy najmu PDF</li>
+                  <li>✓ 1 lokal</li>
+                  <li>✓ Umowy najmu PDF bez limitu</li>
                   <li>✓ Protokoły zdawczo-odbiorcze ze zdjęciami</li>
-                  <li>✓ Potwierdzenia kaucji i rozliczenia mediów</li>
+                  <li>✓ Kaucja i rozliczenia mediów</li>
+                  <li>✓ 2 aktywne przypomnienia mailowe</li>
                 </ul>
               </div>
               <Link to="/logowanie" data-testid="plan-starter-cta" className="mt-8 block text-center border border-ink text-ink text-xs uppercase tracking-[.14em] font-bold py-3.5 rounded hover:bg-ink hover:text-ground transition-colors">Wypróbuj bezpłatnie</Link>
@@ -166,15 +168,18 @@ export default function LandingPage() {
             <div className="p-8 bg-ink text-ground rounded border border-ink flex flex-col justify-between shadow-xl" data-testid="plan-pro">
               <div>
                 <div className="flex justify-between items-center">
-                  <span className="text-xs uppercase tracking-widest font-bold text-accent">Agencja &amp; Pro</span>
+                  <span className="text-xs uppercase tracking-widest font-bold text-accent">Wynajmujący</span>
                   <span className="text-[10px] uppercase font-bold tracking-wider bg-accent text-white px-2.5 py-1 rounded">W planach</span>
                 </div>
-                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">199 PLN <span className="text-base font-normal text-ground/70">/miesiąc (planowana cena)</span></div>
-                <p className="text-xs text-ground/70 mb-6">Dla biur nieruchomości i inwestorów z dużym portfelem.</p>
+                <div className="font-display text-4xl mt-3 mb-1 font-mono-num">149 zł <span className="text-base font-normal text-ground/70">/rok (planowana cena)</span></div>
+                <p className="text-xs text-ground/70 mb-6">Dla osób, które chcą mieć czynsze i terminy pod kontrolą.</p>
                 <ul className="space-y-3 text-sm text-ground/85 border-t border-ground/15 pt-6">
-                  <li>✓ Nielimitowani agenci i lokale (w planach)</li>
-                  <li>✓ Własne logo na dokumentach PDF (w planach)</li>
-                  <li>✓ Priorytetowe wsparcie i masowy eksport (w planach)</li>
+                  <li>✓ Wszystko z planu Start i do 5 lokali</li>
+                  <li>✓ Czynsze i zaległości z mailem „czy czynsz wpłynął?”</li>
+                  <li>✓ Szacunek podatku od najmu</li>
+                  <li>✓ Pisma i pakiet dla notariusza</li>
+                  <li>✓ Do 100 przypomnień mailowych</li>
+                  <li>✓ Pierwszeństwo w odpowiedziach na maile</li>
                 </ul>
               </div>
               <Link to="/logowanie" data-testid="plan-pro-cta" className="mt-8 block text-center bg-accent text-white text-xs uppercase tracking-[.14em] font-bold py-3.5 rounded hover:bg-accent-dark transition-colors">Wypróbuj bezpłatnie</Link>
