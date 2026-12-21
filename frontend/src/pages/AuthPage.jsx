@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth, formatApiError } from "@/context/AuthContext";
 import PasswordChecklist from "@/components/PasswordChecklist";
 import { emailProblem, passwordProblem } from "@/lib/validation";
 
 export default function AuthPage() {
-  const [mode, setMode] = useState("register");
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState(params.get("tryb") === "logowanie" ? "login" : "register");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -64,10 +65,10 @@ export default function AuthPage() {
             <span className="ln"><span>chaosu.</span></span>
           </h1>
           <p className="mt-6 text-ground/70 max-w-sm text-sm leading-relaxed">
-            Umowy najmu, protokoły zdawczo-odbiorcze, potwierdzenia kaucji i rozliczenia mediów — jako gotowy PDF w kilka minut.
+            Pilnuj czynszów i terminów oraz twórz umowy, protokoły i rozliczenia w PDF.
           </p>
         </div>
-        <div className="text-xs text-ground/40 font-mono-num">CAŁA POLSKA · PLATFORM SAAS DLA WYNAJMU</div>
+        <div className="text-sm text-ground/60">Dla osób wynajmujących mieszkania</div>
       </div>
 
       <div className="flex-1 flex items-center justify-center p-6">

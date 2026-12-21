@@ -154,7 +154,7 @@ export default function LandingPage() {
             <a href="#funkcje" className={`hidden md:inline-block hover:text-accent transition-colors focus-visible:outline-accent ${FOCUS}`}>Jak to działa</a>
             <a href="#cennik" className={`hidden md:inline-block hover:text-accent transition-colors focus-visible:outline-accent ${FOCUS}`}>Cennik</a>
             <a href="#pytania" className={`hidden md:inline-block hover:text-accent transition-colors focus-visible:outline-accent ${FOCUS}`}>Pytania</a>
-            <Link to={appLink} data-testid={user ? "nav-dashboard-link" : "nav-login-link"} className={`bg-ink text-ground px-5 py-2.5 rounded hover:bg-coal transition-colors focus-visible:outline-accent ${FOCUS}`}>
+            <Link to={user ? "/panel" : "/logowanie?tryb=logowanie"} data-testid={user ? "nav-dashboard-link" : "nav-login-link"} className={`bg-ink text-ground px-5 py-2.5 rounded hover:bg-coal transition-colors focus-visible:outline-accent ${FOCUS}`}>
               {user ? "Otwórz panel" : "Zaloguj się"}
             </Link>
           </nav>
