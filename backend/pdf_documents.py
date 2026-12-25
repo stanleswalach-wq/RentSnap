@@ -2,19 +2,9 @@
 import base64
 import io
 from reportlab.lib.utils import ImageReader
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pdf_utils import PDFDoc
-
-
-try:
-    from zoneinfo import ZoneInfo
-    _PL_TZ = ZoneInfo("Europe/Warsaw")
-except Exception:  # brak bazy stref czasowych w systemie
-    _PL_TZ = timezone(timedelta(hours=1))
-
-
-def _stamp_pl() -> str:
-    return datetime.now(_PL_TZ).strftime("%d.%m.%Y %H:%M")
+from protokol_pdf import zbuduj_protokol
 
 
 def _party(data, who):
@@ -361,68 +351,8 @@ def generate_deposit_pdf(data: dict) -> bytes:
     return doc.save()
 
 
-def _meter(label, val, num, unit):
-    v = (val or "").strip() if isinstance(val, str) else ""
-    n = (num or "").strip() if isinstance(num, str) else ""
-    shown = f"{v} {unit}" if v else "nie podano"
-    return f"{label}: stan: {shown} (nr licznika: {n or 'nie podano'})"
-
-
 def generate_protocol_pdf(data: dict) -> bytes:
-    doc = PDFDoc("PROTOKÓŁ ZDAWCZO-ODBIORCZY LOKALU")
-    doc.heading("PROTOKÓŁ ZDAWCZO-ODBIORCZY LOKALU")
-    stamp = _stamp_pl()
-
-    def party(name_key, id_key):
-        name = _v(data, name_key)
-        ident = (data.get(id_key) or "").strip()
-        return f"{name} ({ident})" if ident else name
-
-    doc.section("1. DANE FORMALNE I NIERUCHOMOŚĆ")
-    doc.paragraph(f"Miejscowość: {_v(data, 'city')}  |  Data sporządzenia protokołu: {_v(data, 'date')}")
-    if _is_set(data, "contract_ref"):
-        doc.paragraph(f"Podstawa przekazania: {_v(data, 'contract_ref')}")
-    doc.paragraph(f"Adres lokalu: {_v(data, 'address')}")
-    area = (data.get("area") or "").strip()
-    doc.paragraph(f"Metraż: {area + ' m\u00b2' if area else 'nie podano'}  |  Liczba pokoi: {_v(data, 'rooms', 'nie podano')}")
-    doc.paragraph(f"Przekazujący: {party('landlord_name', 'landlord_id')}")
-    doc.paragraph(f"Przejmujący: {party('tenant_name', 'tenant_id')}")
-
-    doc.section("2. STANY LICZNIKÓW MEDIÓW")
-    doc.bullet(_meter("Energia el.", data.get("elec_val"), data.get("elec_num"), "kWh"))
-    doc.bullet(_meter("Woda zimna", data.get("water_cold_val"), data.get("water_cold_num"), "m\u00b3"))
-    doc.bullet(_meter("Woda ciepła", data.get("water_hot_val"), data.get("water_hot_num"), "m\u00b3"))
-    doc.bullet(_meter("Gaz", data.get("gas_val"), data.get("gas_num"), "m\u00b3"))
-    doc.bullet(f"Ogrzewanie: stan: {_v(data, 'heating_val', 'nie podano')}")
-
-    doc.section("3. STAN TECHNICZNY LOKALU")
-    doc.paragraph(f"Ściany i sufity: {_v(data, 'walls', 'nie opisano')}")
-    doc.paragraph(f"Podłogi: {_v(data, 'floors', 'nie opisano')}")
-    doc.paragraph(f"Okna i drzwi: {_v(data, 'doors_windows', 'nie opisano')}")
-    doc.paragraph(f"Instalacje: {_v(data, 'installations', 'nie opisano')}")
-    defects = _v(data, "defects", "")
-    doc.paragraph(f"Wykaz usterek: {defects if defects.strip() not in ('', '-') else 'nie wskazano usterek'}")
-
-    doc.section("4. WYPOSAŻENIE I KLUCZE")
-    doc.paragraph(f"Meble / Wyposażenie: {_v(data, 'furniture', 'nie opisano')}")
-    doc.paragraph(f"Sprzęt AGD/RTV: {_v(data, 'appliances', 'nie opisano')}")
-    doc.paragraph(f"Liczba kompletów kluczy: {_v(data, 'keys_count', 'nie podano')}")
-    doc.paragraph(f"Liczba pilotów: {_v(data, 'remotes_count', 'nie podano')}")
-    doc.paragraph(f"Kody dostępu: {_v(data, 'access_codes', 'nie podano')}")
-
-    doc.photo_grid(data.get("photos") or [])
-
-    doc.spacer(2)
-    doc.paragraph(
-        "Oświadczenie: Strony potwierdzają, że powyższy opis stanu lokalu i odczyty liczników zgadzają się ze stanem faktycznym "
-        "w dniu sporządzenia protokołu. Pola oznaczone jako \u201enie opisano\u201d, \u201enie podano\u201d lub \u201enie wskazano\u201d "
-        "nie były przedmiotem ustaleń Stron.",
-        size=8,
-    )
-    doc.paragraph(f"Plik PDF wygenerowano w aplikacji LOKUM.PDF dnia {stamp} (czas polski). Wiążąca jest data sporządzenia protokołu podana wyżej.", size=7)
-
-    _draw_signatures(doc, data, "Podpis przekazującego", "Podpis przejmującego")
-    return doc.save()
+    return zbuduj_protokol(data)
 
 
 def generate_utilities_pdf(data: dict) -> bytes:

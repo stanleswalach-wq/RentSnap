@@ -915,6 +915,7 @@ class ProtocolIn(BaseModel):
     walls: str = ""
     floors: str = ""
     doors_windows: str = ""
+    installations: str = ""
     defects: str = ""
     furniture: str = ""
     appliances: str = ""
