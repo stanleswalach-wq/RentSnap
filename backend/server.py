@@ -184,6 +184,9 @@ class RegisterIn(BaseModel):
     name: str
     email: str
     password: str
+    # „Skąd o nas wiesz?” - pytanie nieobowiązkowe
+    heard_from: Optional[str] = None
+    heard_from_other: Optional[str] = None
 
 # ---- Walidacja e-maila i hasła ----
 
@@ -364,6 +367,12 @@ async def register(data: RegisterIn, response: Response, background_tasks: Backg
         "email_verified": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    heard_from = (data.heard_from or "").strip()[:120]
+    if heard_from:
+        user["heard_from"] = heard_from
+        heard_from_other = (data.heard_from_other or "").strip()[:120]
+        if heard_from == "Inne" and heard_from_other:
+            user["heard_from_other"] = heard_from_other
     await db.users.insert_one(user)
     _set_auth_cookies(response, user["id"], email)
     token = await _create_verification_token(user["id"], email)
@@ -645,7 +654,7 @@ async def _build_account_export(user: dict) -> dict:
     props = await db.properties.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0}).sort("created_at", -1).to_list(1000)
     return {
         "exported_at": datetime.now(timezone.utc).isoformat(),
-        "account": {k: user.get(k) for k in ("id", "name", "email", "created_at", "plan", "email_verified")},
+        "account": {k: user.get(k) for k in ("id", "name", "email", "created_at", "plan", "email_verified", "heard_from", "heard_from_other")},
         "profile": profile,
         "properties": props,
         "reminders": await db.reminders.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0, "lock_until": 0}).to_list(1000),

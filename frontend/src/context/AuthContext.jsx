@@ -69,8 +69,8 @@ export function AuthProvider({ children }) {
     return data;
   };
 
-  const register = async (name, email, password) => {
-    const { data } = await axios.post(`${API}/auth/register`, { name, email, password }, { withCredentials: true });
+  const register = async (name, email, password, heardFrom = {}) => {
+    const { data } = await axios.post(`${API}/auth/register`, { name, email, password, ...heardFrom }, { withCredentials: true });
     setUser(data);
     return data;
   };

@@ -15,7 +15,7 @@ export default function PolitykaPrywatnosci() {
       <main className="max-w-3xl mx-auto px-6 py-10 text-ink space-y-8 leading-relaxed">
         <div>
           <h1 className="font-display text-3xl uppercase tracking-tight mb-2">Polityka prywatności</h1>
-          <p className="text-sm text-ink/60">Serwis LOKUM.PDF (lokumpdf.pl). Ostatnia aktualizacja: 07.12.2026</p>
+          <p className="text-sm text-ink/60">Serwis LOKUM.PDF (lokumpdf.pl). Ostatnia aktualizacja: 26.12.2026</p>
         </div>
 
         <section className="space-y-3">
@@ -33,6 +33,11 @@ export default function PolitykaPrywatnosci() {
               <strong>Konto użytkownika</strong> (imię, adres e-mail, hasło zapisane wyłącznie w postaci skrótu, data założenia konta).
               Cel: założenie i obsługa konta oraz świadczenie usługi. Podstawa: wykonanie umowy (art. 6 ust. 1 lit. b RODO).
               Okres: do usunięcia konta.
+            </li>
+            <li>
+              <strong>Odpowiedź na pytanie „Skąd o nas wiesz?”</strong> (nieobowiązkowa, podawana przy rejestracji i zapisywana przy koncie).
+              Cel: sprawdzenie, skąd użytkownicy dowiadują się o serwisie. Podstawa: prawnie uzasadniony interes Administratora
+              (art. 6 ust. 1 lit. f RODO). Okres: do usunięcia konta.
             </li>
             <li>
               <strong>Profil wynajmującego</strong> (imię i nazwisko lub nazwa, miejscowość, adres korespondencyjny, opcjonalnie numer rachunku do wpłat czynszu oraz opcjonalnie identyfikator, np. numer PESEL),

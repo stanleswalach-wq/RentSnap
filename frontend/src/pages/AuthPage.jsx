@@ -4,12 +4,18 @@ import { useAuth, formatApiError } from "@/context/AuthContext";
 import PasswordChecklist from "@/components/PasswordChecklist";
 import { emailProblem, passwordProblem } from "@/lib/validation";
 
+// Odpowiedzi na pytanie „Skąd o nas wiesz?”. „Inne” odsłania pole na własną odpowiedź.
+const OTHER = "Inne";
+const HEARD_FROM = ["Google", "YouTube", "TikTok", "Facebook", "Instagram", "Od znajomego", "ChatGPT lub inne AI", OTHER];
+
 export default function AuthPage() {
   const [params] = useSearchParams();
   const [mode, setMode] = useState(params.get("tryb") === "logowanie" ? "login" : "register");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [heardFrom, setHeardFrom] = useState("");
+  const [heardFromOther, setHeardFromOther] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,7 +45,10 @@ export default function AuthPage() {
     }
     setBusy(true);
     try {
-      if (mode === "register") await register(name, email, password);
+      if (mode === "register") await register(name, email, password, {
+        heard_from: heardFrom || null,
+        heard_from_other: heardFrom === OTHER ? heardFromOther.trim() || null : null,
+      });
       else await login(email, password);
       navigate("/panel");
     } catch (err) {
@@ -142,6 +151,30 @@ export default function AuthPage() {
                 </div>
               )}
             </div>
+
+            {mode === "register" && (
+              <div role="group" aria-labelledby="heard-from-label" data-testid="auth-heard-from">
+                <div id="heard-from-label" className="block text-xs uppercase tracking-wider font-semibold text-ink/70 mb-1.5">
+                  Skąd o nas wiesz? <span className="normal-case tracking-normal font-normal text-ink/60">(opcjonalnie)</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {HEARD_FROM.map((o) => (
+                    <button
+                      key={o}
+                      type="button"
+                      aria-pressed={heardFrom === o}
+                      onClick={() => setHeardFrom(heardFrom === o ? "" : o)}
+                      className={`text-sm border rounded px-3 py-2 transition-colors ${heardFrom === o ? "bg-ink text-ground border-ink" : "bg-white border-ink/20 text-ink hover:border-accent"}`}
+                    >
+                      {o}
+                    </button>
+                  ))}
+                </div>
+                {heardFrom === OTHER && (
+                  <input autoFocus maxLength={120} aria-label="Napisz, skąd o nas wiesz" data-testid="auth-heard-from-other" value={heardFromOther} onChange={(e) => setHeardFromOther(e.target.value)} placeholder="Napisz, skąd o nas wiesz" className="mt-2 w-full bg-white border border-ink/20 rounded px-4 py-3 text-sm focus:outline-none focus:border-accent transition-colors" />
+                )}
+              </div>
+            )}
 
             {/* Zgoda na regulamin i politykę prywatności - tylko przy rejestracji, domyślnie niezaznaczona */}
             {mode === "register" && (
