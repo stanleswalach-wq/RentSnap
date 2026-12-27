@@ -41,24 +41,69 @@ function ReportDetails({ r }) {
   return <span className="whitespace-pre-line">{d.text}</span>;
 }
 
+function LeaseEndInput({ value, onChange, testid }) {
+  return (
+    <label className="block text-sm">
+      <span className="font-semibold">Koniec umowy najmu</span>
+      <span className="text-ink/55"> (opcjonalnie)</span>
+      <input type="date" value={value} min={todayIso()} onChange={(e) => onChange(e.target.value)} data-testid={testid}
+        className="mt-1 block w-full sm:w-52 bg-cream/60 border border-ink/20 rounded px-3 py-2 text-sm font-mono-num" />
+    </label>
+  );
+}
+
+function PortalValidity({ portal }) {
+  if (!portal.expires_at) return null;
+  const soon = portal.days_left <= 14;
+  const why = portal.lease_end
+    ? `koniec umowy ${isoToPl(portal.lease_end)} i 30 dni na rozliczenie kaucji i mediów`
+    : "bez daty końca umowy link działa rok. Podaj tę datę, żeby to zmienić";
+  return (
+    <p className={`text-sm ${soon ? "text-accent font-semibold" : "text-ink/75"}`} data-testid="portal-validity">
+      Link działa do {isoToPl(portal.expires_at)} ({why}).
+    </p>
+  );
+}
+
 function TenantPortal({ id, data, reload }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [leaseEnd, setLeaseEnd] = useState("");
+  const [created, setCreated] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const portal = data.portal || {};
   const reports = data.tenant_reports || [];
   const fresh = reports.filter((r) => r.status === "new");
   const done = reports.filter((r) => r.status !== "new");
 
   const createLink = async () => {
-    if (data.portal.active && !window.confirm("Utworzyć nowy link? Stary przestanie działać.")) return;
+    if (portal.active && !window.confirm("Utworzyć nowy link? Stary przestanie działać.")) return;
     setBusy(true);
     try {
-      const { data: res } = await axios.post(`${API}/properties/${id}/tenant-link`, {}, cfg);
+      const { data: res } = await axios.post(`${API}/properties/${id}/tenant-link`, { lease_end: leaseEnd || (portal.lease_end && portal.lease_end >= todayIso() ? portal.lease_end : null) }, cfg);
       setUrl(res.url);
+      setCreated(res);
       setCopied(false);
+      setLeaseEnd("");
       reload();
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail, "Nie udało się utworzyć linku."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeDate = async () => {
+    setBusy(true);
+    try {
+      const { data: res } = await axios.patch(`${API}/properties/${id}/tenant-link`, { lease_end: leaseEnd || null }, cfg);
+      toast.success(`Link działa teraz do ${isoToPl(res.expires_at)}.`);
+      setEditing(false);
+      setLeaseEnd("");
+      reload();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail, "Nie udało się zmienić daty."));
     } finally {
       setBusy(false);
     }
@@ -144,25 +189,57 @@ function TenantPortal({ id, data, reload }) {
               <a className="underline font-semibold hover:text-accent" href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">Wyślij przez WhatsApp</a>
               {data.property.tenant_email && <a className="underline font-semibold hover:text-accent" href={`mailto:${data.property.tenant_email}?subject=${encodeURIComponent("Zgłoszenia do mieszkania")}&body=${encodeURIComponent(message)}`}>Wyślij mailem</a>}
             </div>
-            <p className="mt-3 text-xs text-ink/55">Dla bezpieczeństwa nie pokażemy tego linku ponownie. Jeśli go zgubisz, utwórz nowy.</p>
+            {created && <div className="mt-3"><PortalValidity portal={created} /></div>}
+            <p className="mt-2 text-xs text-ink/55">Dla bezpieczeństwa nie pokażemy tego linku ponownie. Jeśli go zgubisz, utwórz nowy.</p>
           </div>
-        ) : data.portal.active ? (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            <p className="flex-1 text-sm text-ink/75">Najemca ma aktywny link od {isoToPl((data.portal.created_at || "").slice(0, 10))}. Może przez niego zgłaszać wpłaty, liczniki i usterki.</p>
-            <div className="flex gap-2">
-              <button type="button" onClick={createLink} disabled={busy} data-testid="portal-regenerate" className="border border-ink/25 text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded hover:border-ink disabled:opacity-50">Nowy link</button>
-              <button type="button" onClick={disableLink} data-testid="portal-disable" className="border border-ink/25 text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded hover:border-accent hover:text-accent">Wyłącz</button>
-            </div>
+        ) : portal.active || portal.expired ? (
+          <div className="space-y-3">
+            {portal.expired ? (
+              <p className="text-sm font-semibold text-accent" data-testid="portal-expired">
+                Link wygasł {isoToPl(portal.expires_at)}. Najemca widzi już tylko informację, że link nie działa.
+              </p>
+            ) : (
+              <div>
+                <p className="text-sm text-ink/75">Najemca ma aktywny link od {isoToPl((portal.created_at || "").slice(0, 10))}. Może przez niego zgłaszać wpłaty, liczniki i usterki.</p>
+                <div className="mt-1"><PortalValidity portal={portal} /></div>
+              </div>
+            )}
+            {editing ? (
+              <div className="flex flex-col sm:flex-row sm:items-end gap-3 bg-cream/40 rounded p-3">
+                <LeaseEndInput value={leaseEnd} onChange={setLeaseEnd} testid="portal-lease-edit" />
+                <div className="flex gap-2">
+                  <button type="button" onClick={changeDate} disabled={busy} data-testid="portal-save-date" className="bg-ink text-ground text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded hover:bg-coal disabled:opacity-50">
+                    {leaseEnd ? "Zapisz datę" : "Przedłuż o rok"}
+                  </button>
+                  <button type="button" onClick={() => setEditing(false)} className="text-xs font-bold uppercase tracking-wider px-3 py-2.5 hover:text-accent">Anuluj</button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setEditing(true)} data-testid="portal-extend" className={`${portal.expired || portal.days_left <= 14 ? "bg-accent text-white border-accent hover:bg-accent-dark" : "border-ink/25 hover:border-ink"} border text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded`}>
+                  {portal.expired ? "Przedłuż ten sam link" : "Zmień koniec umowy"}
+                </button>
+                <button type="button" onClick={createLink} disabled={busy} data-testid="portal-regenerate" className="border border-ink/25 text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded hover:border-ink disabled:opacity-50">Nowy link</button>
+                <button type="button" onClick={disableLink} data-testid="portal-disable" className="border border-ink/25 text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded hover:border-accent hover:text-accent">Wyłącz</button>
+              </div>
+            )}
+            {portal.expired && <p className="text-xs text-ink/55">Nowy najemca? Utwórz nowy link, żeby poprzedni nie miał dostępu.</p>}
           </div>
         ) : (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <p className="flex-1 text-sm text-ink/75">
+          <div className="space-y-4">
+            <p className="text-sm text-ink/75">
               Wyślij najemcy prywatny link. Bez zakładania konta zgłosi przez niego wpłatę, poda stany liczników albo usterkę.
               Dostaniesz maila, a wpis zapisze się dopiero po Twoim potwierdzeniu.
             </p>
-            <button type="button" onClick={createLink} disabled={busy} data-testid="portal-create" className="bg-accent text-white text-xs font-bold uppercase tracking-wider px-5 py-3 rounded hover:bg-accent-dark disabled:opacity-50 whitespace-nowrap">
-              {busy ? "Tworzenie..." : "Utwórz link dla najemcy"}
-            </button>
+            <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+              <div className="flex-1">
+                <LeaseEndInput value={leaseEnd} onChange={setLeaseEnd} testid="portal-lease-end" />
+                <p className="mt-1 text-xs text-ink/55">Link wyłączy się sam 30 dni po końcu umowy. Bez daty: po roku. Dwa tygodnie wcześniej wyślemy Ci maila.</p>
+              </div>
+              <button type="button" onClick={createLink} disabled={busy} data-testid="portal-create" className="bg-accent text-white text-xs font-bold uppercase tracking-wider px-5 py-3 rounded hover:bg-accent-dark disabled:opacity-50 whitespace-nowrap">
+                {busy ? "Tworzenie..." : "Utwórz link dla najemcy"}
+              </button>
+            </div>
           </div>
         )}
       </div>

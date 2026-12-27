@@ -750,7 +750,7 @@ async def property_folder(prop_id: str, user: dict = Depends(get_current_user)):
     return {
         "today": today.isoformat(),
         "property": {k: v for k, v in prop.items() if k not in ("user_id", "_id", "rent_tracking", "tenant_portal")},
-        "portal": {"active": bool(prop.get("tenant_portal")), "created_at": (prop.get("tenant_portal") or {}).get("created_at")},
+        "portal": _portal_public(prop.get("tenant_portal")),
         "tenant_reports": await _tenant_reports_of(user["id"], prop_id),
         "rent": rent,
         "readings": readings[:24],
@@ -832,6 +832,49 @@ TENANT_REPORTS_PER_DAY = 20
 TENANT_NOTIFY_MINUTES = 30
 TENANT_REPORT_STATUSES = ("new", "accepted", "dismissed")
 BAD_PORTAL_LINK = "Ten link jest nieprawidłowy albo wynajmujący go wyłączył. Poproś o nowy link."
+EXPIRED_PORTAL_LINK = "Ten link wygasł. Jeśli nadal wynajmujesz to mieszkanie, poproś wynajmującego o przedłużenie albo nowy link."
+PORTAL_GRACE_DAYS = 30      # po końcu umowy link działa jeszcze miesiąc (kaucja, media)
+PORTAL_DEFAULT_DAYS = 365   # bez daty końca umowy link wygasa po roku
+PORTAL_MAX_DAYS = 5 * 366
+PORTAL_NOTICE_DAYS = 14     # mail do wynajmującego przed wygaśnięciem
+
+def _portal_expires(tp: Optional[dict]):
+    """Ostatni dzień działania linku. Starsze linki bez daty wygasają rok od utworzenia."""
+    if not tp:
+        return None
+    try:
+        if tp.get("expires_at"):
+            return date_type.fromisoformat(tp["expires_at"][:10])
+        return date_type.fromisoformat((tp.get("created_at") or "")[:10]) + timedelta(days=PORTAL_DEFAULT_DAYS)
+    except ValueError:
+        return _warsaw_now().date()
+
+def _portal_dates(lease_end: Optional[str]) -> tuple:
+    """Zwraca (koniec_umowy lub None, ostatni dzień działania linku)."""
+    today = _warsaw_now().date()
+    lease_end = (lease_end or "").strip()
+    if not lease_end:
+        return None, today + timedelta(days=PORTAL_DEFAULT_DAYS)
+    try:
+        end = date_type.fromisoformat(lease_end)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Podaj datę końca umowy w formacie RRRR-MM-DD")
+    if end < today:
+        raise HTTPException(status_code=400, detail="Data końca umowy już minęła. Wybierz późniejszą albo zostaw pole puste.")
+    if (end - today).days > PORTAL_MAX_DAYS:
+        raise HTTPException(status_code=400, detail="Link może działać najwyżej 5 lat. Wybierz wcześniejszą datę.")
+    return end, end + timedelta(days=PORTAL_GRACE_DAYS)
+
+def _portal_public(tp: Optional[dict]) -> dict:
+    if not tp:
+        return {"active": False, "created_at": None, "lease_end": None, "expires_at": None, "expired": False, "days_left": None}
+    exp = _portal_expires(tp)
+    days_left = (exp - _warsaw_now().date()).days
+    return {"active": days_left >= 0, "created_at": tp.get("created_at"), "lease_end": tp.get("lease_end"),
+            "expires_at": exp.isoformat(), "expired": days_left < 0, "days_left": days_left}
+
+class TenantLinkIn(BaseModel):
+    lease_end: Optional[str] = Field(None, max_length=20)
 
 def _portal_url(token: str) -> str:
     frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
@@ -844,6 +887,8 @@ async def _portal_by_token(t: str) -> dict:
     prop = await db.properties.find_one({"tenant_portal.token_hash": _hash_token(t)}, {"_id": 0})
     if not prop:
         raise HTTPException(status_code=404, detail=BAD_PORTAL_LINK)
+    if _portal_expires(prop.get("tenant_portal")) < _warsaw_now().date():
+        raise HTTPException(status_code=410, detail=EXPIRED_PORTAL_LINK)
     return prop
 
 def _report_summary(r: dict) -> str:
@@ -880,15 +925,31 @@ async def _tenant_reports_of(user_id: str, prop_id: str, limit: int = 30) -> Lis
     return [_public_report(r) for r in new + done]
 
 @api_router.post("/properties/{prop_id}/tenant-link")
-async def create_tenant_link(prop_id: str, user: dict = Depends(get_verified_user)):
+async def create_tenant_link(prop_id: str, data: Optional[TenantLinkIn] = None, user: dict = Depends(get_verified_user)):
     await _own_property(user, prop_id)
+    lease_end, expires = _portal_dates(data.lease_end if data else None)
     token = secrets.token_urlsafe(24)
     now = datetime.now(timezone.utc).isoformat()
+    tp = {"token_hash": _hash_token(token), "created_at": now, "expires_at": expires.isoformat(),
+          "lease_end": lease_end.isoformat() if lease_end else None}
+    await db.properties.update_one({"id": prop_id, "user_id": user["id"]}, {"$set": {"tenant_portal": tp}})
+    return {"url": _portal_url(token), **_portal_public(tp)}
+
+@api_router.patch("/properties/{prop_id}/tenant-link")
+async def extend_tenant_link(prop_id: str, data: TenantLinkIn, user: dict = Depends(get_current_user)):
+    """Zmienia datę końca umowy (i ważność linku) bez zmiany samego linku."""
+    prop = await _own_property(user, prop_id)
+    if not prop.get("tenant_portal"):
+        raise HTTPException(status_code=404, detail="Ten lokal nie ma linku dla najemcy")
+    lease_end, expires = _portal_dates(data.lease_end)
     await db.properties.update_one(
-        {"id": prop_id, "user_id": user["id"]},
-        {"$set": {"tenant_portal": {"token_hash": _hash_token(token), "created_at": now}}},
+        {"id": prop_id, "user_id": user["id"], "tenant_portal": {"$exists": True}},
+        {"$set": {"tenant_portal.expires_at": expires.isoformat(),
+                  "tenant_portal.lease_end": lease_end.isoformat() if lease_end else None},
+         "$unset": {"tenant_portal.expiry_notified": ""}},
     )
-    return {"url": _portal_url(token), "created_at": now}
+    fresh = await db.properties.find_one({"id": prop_id, "user_id": user["id"]}, {"_id": 0, "tenant_portal": 1})
+    return _portal_public((fresh or {}).get("tenant_portal"))
 
 @api_router.delete("/properties/{prop_id}/tenant-link")
 async def disable_tenant_link(prop_id: str, user: dict = Depends(get_current_user)):
@@ -1832,6 +1893,59 @@ async def process_reminders(now: Optional[datetime] = None) -> int:
             log.error("process_reminders(%s): %s", r.get("id"), exc)
     return sent_count
 
+def _portal_expiry_email(prop: dict, exp) -> tuple:
+    frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
+    link = f"{frontend}/panel/lokal/{prop['id']}"
+    address = html_escape(prop.get("address", ""))
+    day = exp.strftime("%d.%m.%Y")
+    subject = f"Link dla najemcy wygasa {day} ({prop.get('address', '')})"
+    html = f"""
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#111;line-height:1.5">
+      <h2 style="margin:0 0 14px">Link dla najemcy wkrótce wygaśnie</h2>
+      <p style="margin:0 0 6px"><strong>{address}</strong></p>
+      <p style="margin:0 0 18px">Link przestanie działać po <strong>{day}</strong>. Jeśli najemca dalej mieszka w lokalu, przedłuż go w teczce lokalu. Jeśli się wyprowadza, nic nie musisz robić.</p>
+      <p style="margin:0 0 22px"><a href="{link}" style="display:inline-block;background:#1a1917;color:#fff;padding:12px 22px;border-radius:4px;text-decoration:none;font-weight:bold">Otwórz teczkę lokalu</a></p>
+      <p style="font-size:12px;color:#666;margin:0">Dostajesz tę wiadomość, bo utworzyłeś(aś) w LOKUM.PDF link dla najemcy.</p>
+    </div>"""
+    return subject, html
+
+async def process_portal_expiry(now: Optional[datetime] = None) -> int:
+    """Jeden mail na link, PORTAL_NOTICE_DAYS dni przed wygaśnięciem."""
+    log = logging.getLogger(__name__)
+    now = now or _warsaw_now()
+    if now.hour < REMINDER_SEND_HOUR:
+        return 0
+    today = now.date()
+    sent = 0
+    async for prop in db.properties.find(
+        {"tenant_portal": {"$exists": True}, "tenant_portal.expiry_notified": {"$exists": False}},
+        {"_id": 0, "id": 1, "user_id": 1, "address": 1, "tenant_portal": 1},
+    ):
+        try:
+            tp = prop["tenant_portal"]
+            exp = _portal_expires(tp)
+            left = (exp - today).days
+            if left > PORTAL_NOTICE_DAYS:
+                continue
+            claimed = await db.properties.find_one_and_update(
+                {"id": prop["id"], "tenant_portal.token_hash": tp["token_hash"], "tenant_portal.expiry_notified": {"$exists": False}},
+                {"$set": {"tenant_portal.expiry_notified": datetime.now(timezone.utc).isoformat()}},
+            )
+            if not claimed or left < 0:
+                continue  # link już wygasł: nie piszemy po fakcie
+            user = await db.users.find_one({"id": prop["user_id"]}, {"_id": 0, "email": 1, "email_verified": 1})
+            if not user or user.get("email_verified") is False:
+                continue
+            subject, html = _portal_expiry_email(prop, exp)
+            ok = await asyncio.to_thread(_send_email_sync, user["email"], subject, html)
+            if ok is False:
+                await db.properties.update_one({"id": prop["id"]}, {"$unset": {"tenant_portal.expiry_notified": ""}})
+                continue
+            sent += 1
+        except Exception as exc:
+            log.error("process_portal_expiry(%s): %s", prop.get("id"), exc)
+    return sent
+
 async def _reminder_loop() -> None:
     log = logging.getLogger(__name__)
     await asyncio.sleep(30)
@@ -1852,6 +1966,14 @@ async def _reminder_loop() -> None:
             raise
         except Exception as exc:
             log.error("Błąd pętli czynszów: %s", exc)
+        try:
+            n = await process_portal_expiry()
+            if n:
+                log.info("Wysłano maile o wygasających linkach: %s", n)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.error("Błąd pętli linków najemcy: %s", exc)
         await asyncio.sleep(900)
 
 @api_router.post("/reminders/send-test")
