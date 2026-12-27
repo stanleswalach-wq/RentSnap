@@ -17,6 +17,7 @@ import NotaryPackPage from "@/pages/NotaryPackPage";
 import RentPage from "@/pages/RentPage";
 import RentAnswerPage from "@/pages/RentAnswerPage";
 import DepositSettlementPage from "@/pages/DepositSettlementPage";
+import PropertyFolderPage from "@/pages/PropertyFolderPage";
 import ForgotPassword from "@/pages/ForgotPassword";
 import ResetPassword from "@/pages/ResetPassword";
 import VerifyEmail from "@/pages/VerifyEmail";
@@ -59,6 +60,7 @@ function App() {
               }
             >
               <Route index element={<PropertiesPage />} />
+              <Route path="lokal/:id" element={<PropertyFolderPage />} />
               <Route path="czynsze" element={<RentPage />} />
               <Route path="umowa" element={<LeasePage />} />
               <Route path="kaucja" element={<DepositPage />} />

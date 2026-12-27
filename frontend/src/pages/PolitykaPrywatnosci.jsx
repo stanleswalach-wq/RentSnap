@@ -15,7 +15,7 @@ export default function PolitykaPrywatnosci() {
       <main className="max-w-3xl mx-auto px-6 py-10 text-ink space-y-8 leading-relaxed">
         <div>
           <h1 className="font-display text-3xl uppercase tracking-tight mb-2">Polityka prywatności</h1>
-          <p className="text-sm text-ink/60">Serwis LOKUM.PDF (lokumpdf.pl). Ostatnia aktualizacja: 26.12.2026</p>
+          <p className="text-sm text-ink/60">Serwis LOKUM.PDF (lokumpdf.pl). Ostatnia aktualizacja: 27.12.2026</p>
         </div>
 
         <section className="space-y-3">
@@ -63,8 +63,14 @@ export default function PolitykaPrywatnosci() {
               wykonanie umowy. Okres: do wyłączenia i usunięcia lokalu lub konta. Podsumowanie podatkowe ma charakter informacyjny.
             </li>
             <li>
+              <strong>Stany liczników</strong> (data odczytu, stany liczników prądu, wody i gazu oraz notatka wpisane przez użytkownika
+              w teczce lokalu). Na ich podstawie liczymy zużycie i uzupełniamy rozliczenie mediów. Cel: świadczenie usługi. Podstawa:
+              wykonanie umowy. Okres: do usunięcia odczytu, lokalu lub konta.
+            </li>
+            <li>
               <strong>Dane wpisywane w generatorach dokumentów</strong> (np. imiona i nazwiska stron, adresy, numery dokumentów
               tożsamości, kwoty, odczyty liczników, podpisy, zdjęcia). Są przetwarzane wyłącznie w celu wygenerowania pliku PDF.
+              Nie dotyczy to stanów liczników, które użytkownik sam zapisze w teczce lokalu (opisanych wyżej).
               Nie zapisujemy ich w bazie danych serwisu ani nie przechowujemy wygenerowanych plików na serwerze.
             </li>
             <li>

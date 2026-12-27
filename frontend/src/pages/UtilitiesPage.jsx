@@ -1,10 +1,33 @@
 import { useState, useRef, useEffect } from "react";
+import axios from "axios";
+import { useSearchParams } from "react-router-dom";
 import { Zap } from "lucide-react";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { downloadPdf } from "@/lib/pdf";
 import PropertyPicker from "@/components/PropertyPicker";
 import { useSavedData, todayPl, hasValue } from "@/lib/useSavedData";
 import SignatureCanvas from "react-signature-canvas";
+import { isoToPl } from "@/lib/dates";
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const fmtNum = (v) => String(Math.round(v * 10000) / 10000).replace(".", ",");
+
+// Stany początkowe i końcowe z dwóch ostatnich odczytów (woda = suma zimnej i ciepłej, gdy są obie)
+function fromReadings(readings) {
+  if (!readings || readings.length < 2) return null;
+  const [end, start] = readings;
+  const has = (r, k) => r[k] !== null && r[k] !== undefined;
+  const out = {};
+  if (has(end, "elec") && has(start, "elec")) { out.elec_start = fmtNum(start.elec); out.elec_end = fmtNum(end.elec); }
+  if (has(end, "gas") && has(start, "gas")) { out.gas_start = fmtNum(start.gas); out.gas_end = fmtNum(end.gas); }
+  const water = ["water_cold", "water_hot"].filter((k) => has(end, k) && has(start, k));
+  if (water.length) {
+    out.water_start = fmtNum(water.reduce((s, k) => s + start[k], 0));
+    out.water_end = fmtNum(water.reduce((s, k) => s + end[k], 0));
+  }
+  if (!Object.keys(out).length) return null;
+  return { fields: out, from: start.date, to: end.date, summedWater: water.length === 2 };
+}
 
 const num = (v) => {
   const n = parseFloat(String(v).replace(",", "."));
@@ -32,6 +55,9 @@ export default function UtilitiesPage() {
   });
   const [busy, setBusy] = useState(false);
   const { profile, properties } = useSavedData();
+  const [params] = useSearchParams();
+  const [pickedId, setPickedId] = useState("");
+  const [readingsInfo, setReadingsInfo] = useState(null);
 
   useEffect(() => {
     if (!profile) return;
@@ -39,13 +65,32 @@ export default function UtilitiesPage() {
   }, [profile]);
 
   const pickProperty = (p) => {
+    setPickedId(p.id);
+    setReadingsInfo(null);
     setF((prev) => ({
       ...prev,
       address: p.address || prev.address,
       city: p.city || prev.city,
       tenant_name: hasValue(p.tenant) ? p.tenant : prev.tenant_name,
     }));
+    axios.get(`${API}/properties/${p.id}/readings`, { withCredentials: true })
+      .then((res) => {
+        const r = fromReadings(res.data?.readings);
+        if (!r) return;
+        setF((prev) => ({ ...prev, ...r.fields }));
+        setReadingsInfo(r);
+      })
+      .catch(() => {});
   };
+
+  // Wejście z teczki lokalu: /panel/media?property=<id>
+  const wanted = params.get("property");
+  useEffect(() => {
+    if (!wanted || pickedId) return;
+    const p = properties.find((x) => x.id === wanted);
+    if (p) pickProperty(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, properties]);
 
   // Referencje do pól płótna podpisów
   const landlordPadRef = useRef(null);
@@ -94,7 +139,13 @@ export default function UtilitiesPage() {
       <p className="text-sm text-ink/60 mb-8">Prąd, woda i gaz — pełne rozliczenie z eksportem do PDF.</p>
 
       <div className="bg-white border border-ink/10 rounded p-6 space-y-6">
-        <PropertyPicker properties={properties} onPick={pickProperty} />
+        <PropertyPicker properties={properties} onPick={pickProperty} value={pickedId} />
+        {readingsInfo && (
+          <p className="text-sm bg-cream/60 border border-ink/10 rounded px-4 py-3" data-testid="util-from-readings">
+            Stany uzupełniliśmy z odczytów z {isoToPl(readingsInfo.from)} i {isoToPl(readingsInfo.to)} zapisanych w teczce lokalu.
+            {readingsInfo.summedWater ? " Woda to suma liczników zimnej i ciepłej." : ""} Sprawdź je przed wygenerowaniem.
+          </p>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Miejscowość"><TextInput testid="util-city" value={f.city} onChange={set("city")} /></Field>
           <Field label="Data"><TextInput testid="util-date" value={f.date} onChange={set("date")} placeholder="01.03.2026" /></Field>

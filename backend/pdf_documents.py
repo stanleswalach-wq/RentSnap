@@ -663,10 +663,24 @@ def generate_account_export_pdf(data: dict) -> bytes:
                 doc.paragraph(f"{label}: {val}", size=9, indent=4)
         doc.spacer(2)
 
+    readings = data.get("meter_readings") or []
+    addr = {p.get("id"): p.get("address") or "-" for p in props}
+    doc.section(f"4. STANY LICZNIKÓW ({len(readings)})")
+    if not readings:
+        doc.paragraph("Brak zapisanych odczytów.")
+    for r in readings:
+        vals = [f"{lbl}: {r[k]:g}" for k, lbl in (("elec", "prąd"), ("water_cold", "woda zimna"), ("water_hot", "woda ciepła"), ("gas", "gaz")) if r.get(k) is not None]
+        date = "-"
+        try:
+            date = datetime.fromisoformat(str(r.get("date"))).strftime("%d.%m.%Y")
+        except ValueError:
+            pass
+        doc.paragraph(f"{date}, {addr.get(r.get('property_id'), '(usunięty lokal)')}: {', '.join(vals)}", size=9, indent=4)
+
     doc.spacer(2)
     doc.paragraph(
         "Wygenerowane dokumenty (umowy, protokoły, pisma) nie są przechowywane w serwisie. Pobierasz je na bieżąco "
-        "przy tworzeniu. Ten dokument zawiera dane, które zapisałeś w profilu i w kartach lokali.",
+        "przy tworzeniu. Ten dokument zawiera dane, które zapisałeś w profilu, w kartach lokali i w stanach liczników.",
         size=8,
     )
     return doc.save()

@@ -2,7 +2,8 @@ import React from "react";
 import { Link } from "react-router-dom";
 
 // Lista wyboru zapisanego lokalu. Po wybraniu wywołuje onPick(lokal).
-export default function PropertyPicker({ properties, onPick }) {
+export default function PropertyPicker({ properties, onPick, value }) {
+  const controlled = value !== undefined;
   return (
     <div className="bg-cream/60 border border-ink/10 rounded p-4" data-testid="property-picker">
       <label className="block text-xs uppercase tracking-wider font-bold text-ink/70 mb-2">
@@ -16,7 +17,7 @@ export default function PropertyPicker({ properties, onPick }) {
       ) : (
         <select
           data-testid="property-picker-select"
-          defaultValue=""
+          {...(controlled ? { value } : { defaultValue: "" })}
           onChange={(e) => {
             const p = properties.find((x) => x.id === e.target.value);
             if (p) onPick(p);

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import axios from "axios";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
-import { Building2, Plus, Trash2, Save, Pencil, X } from "lucide-react";
+import { Building2, Plus, Trash2, Save, Pencil, X, FolderOpen } from "lucide-react";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { formatApiError } from "@/context/AuthContext";
 
@@ -262,7 +262,7 @@ export default function PropertiesPage() {
                 <Building2 size={20} className="text-accent" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="font-semibold text-sm truncate">{p.address}{p.city ? `, ${p.city}` : ""}</div>
+                <Link to={`/panel/lokal/${p.id}`} data-testid={`property-open-${p.id}`} className="block font-semibold text-sm truncate hover:text-accent">{p.address}{p.city ? `, ${p.city}` : ""}</Link>
                 <div className="text-xs text-ink/60 mt-0.5 font-mono-num">
                   Najemca: {p.tenant} · Czynsz: {p.rent} PLN
                   {p.deposit ? ` · Kaucja: ${p.deposit} PLN` : ""}
@@ -287,6 +287,12 @@ export default function PropertiesPage() {
                   <div className="text-xs text-accent mt-0.5" data-testid="property-has-terms">Zapisane warunki umowy (do skopiowania)</div>
                 )}
               </div>
+              <Link to={`/panel/lokal/${p.id}`} data-testid={`property-folder-${p.id}`} className="hidden sm:inline-flex items-center gap-1.5 border border-ink/20 text-xs font-semibold px-3 py-2 rounded hover:border-accent hover:text-accent transition-colors">
+                <FolderOpen size={15} /> Teczka i liczniki
+              </Link>
+              <Link to={`/panel/lokal/${p.id}`} className="sm:hidden text-ink/40 hover:text-accent transition-colors p-2" aria-label="Teczka lokalu i liczniki">
+                <FolderOpen size={17} />
+              </Link>
               <button type="button" onClick={() => startEdit(p)} data-testid={`property-edit-${p.id}`} className="text-ink/40 hover:text-accent transition-colors p-2" aria-label="Edytuj lokal">
                 <Pencil size={17} />
               </button>

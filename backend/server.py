@@ -138,6 +138,11 @@ INDEXES = {
         IndexModel([("user_id", ASCENDING), ("paid_date", ASCENDING)], name="user_paid"),
         IndexModel([("token_hashes", ASCENDING)], name="token_hashes", sparse=True),
     ],
+    "meter_readings": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("property_id", ASCENDING), ("date", ASCENDING)], name="prop_date", unique=True),
+        IndexModel([("user_id", ASCENDING)], name="user_id"),
+    ],
     "login_attempts": [
         IndexModel([("identifier", ASCENDING)], name="identifier"),
         IndexModel([("expires_at", ASCENDING)], name="expires_ttl", expireAfterSeconds=0),
@@ -610,7 +615,134 @@ async def delete_property(prop_id: str, user: dict = Depends(get_current_user)):
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Nie znaleziono lokalu")
     await db.rent_payments.delete_many({"property_id": prop_id, "user_id": user["id"]})
+    await db.meter_readings.delete_many({"property_id": prop_id, "user_id": user["id"]})
     return {"ok": True}
+
+# ---------------- Stany liczników i teczka lokalu ----------------
+
+METER_KEYS = ("elec", "water_cold", "water_hot", "gas")
+METER_LABELS = {"elec": "prąd", "water_cold": "woda zimna", "water_hot": "woda ciepła", "gas": "gaz"}
+METER_MAX_PER_PROPERTY = 600
+
+class MeterReadingIn(BaseModel):
+    date: str
+    elec: Optional[str] = ""
+    water_cold: Optional[str] = ""
+    water_hot: Optional[str] = ""
+    gas: Optional[str] = ""
+    note: Optional[str] = Field("", max_length=300)
+
+def _parse_meter(value, label: str) -> Optional[float]:
+    s = re.sub(r"[\s\u00a0]", "", str(value or "")).replace(",", ".")
+    if not s:
+        return None
+    if not re.fullmatch(r"\d{1,9}(\.\d{1,4})?", s):
+        raise HTTPException(status_code=400, detail=f"Nieprawidłowy stan licznika ({label}). Wpisz liczbę, np. 1234,5.")
+    return float(s)
+
+def _with_usage(readings: List[dict]) -> List[dict]:
+    """Dla każdego odczytu: zużycie od poprzedniego odczytu tego samego licznika. Zwraca od najnowszego."""
+    ordered = sorted(readings, key=lambda r: (r["date"], r.get("created_at", "")))
+    last: Dict[str, float] = {}
+    out = []
+    for r in ordered:
+        usage, decreased = {}, []
+        for k in METER_KEYS:
+            v = r.get(k)
+            if v is None:
+                continue
+            if k in last:
+                diff = round(v - last[k], 4)
+                if diff < 0:
+                    decreased.append(k)
+                else:
+                    usage[k] = diff
+            last[k] = v
+        out.append({**r, "usage": usage, "decreased": decreased})
+    return list(reversed(out))
+
+async def _readings_of(user: dict, prop_id: str) -> List[dict]:
+    items = await db.meter_readings.find(
+        {"property_id": prop_id, "user_id": user["id"]}, {"_id": 0, "user_id": 0}
+    ).sort("date", -1).to_list(METER_MAX_PER_PROPERTY)
+    return _with_usage(items)
+
+@api_router.get("/properties/{prop_id}/readings")
+async def list_readings(prop_id: str, user: dict = Depends(get_current_user)):
+    await _own_property(user, prop_id)
+    return {"readings": await _readings_of(user, prop_id)}
+
+@api_router.post("/properties/{prop_id}/readings")
+async def add_reading(prop_id: str, data: MeterReadingIn, user: dict = Depends(get_current_user)):
+    await _own_property(user, prop_id)
+    try:
+        d = date_type.fromisoformat((data.date or "").strip())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Nieprawidłowa data odczytu")
+    today = _warsaw_now().date()
+    if d > today:
+        raise HTTPException(status_code=400, detail="Data odczytu nie może być z przyszłości")
+    if d < today - timedelta(days=3660 * 2):
+        raise HTTPException(status_code=400, detail="Data odczytu jest zbyt odległa (maksymalnie 20 lat wstecz)")
+    values = {k: _parse_meter(getattr(data, k), METER_LABELS[k]) for k in METER_KEYS}
+    if all(v is None for v in values.values()):
+        raise HTTPException(status_code=400, detail="Wpisz stan co najmniej jednego licznika")
+    key = {"property_id": prop_id, "user_id": user["id"], "date": d.isoformat()}
+    existing = await db.meter_readings.find_one(key, {"_id": 0, "id": 1})
+    if not existing and await db.meter_readings.count_documents({"property_id": prop_id, "user_id": user["id"]}) >= METER_MAX_PER_PROPERTY:
+        raise HTTPException(status_code=400, detail="Osiągnięto limit odczytów dla tego lokalu. Usuń najstarsze.")
+    now = datetime.now(timezone.utc).isoformat()
+    await db.meter_readings.update_one(
+        key,
+        {"$set": {**values, "note": (data.note or "").strip()[:300], "updated_at": now},
+         "$setOnInsert": {"id": str(uuid.uuid4()), "created_at": now}},
+        upsert=True,
+    )
+    saved = await db.meter_readings.find_one(key, {"_id": 0, "id": 1})
+    return {"ok": True, "id": saved["id"], "replaced": bool(existing)}
+
+@api_router.delete("/properties/{prop_id}/readings/{reading_id}")
+async def delete_reading(prop_id: str, reading_id: str, user: dict = Depends(get_current_user)):
+    result = await db.meter_readings.delete_one({"id": reading_id, "property_id": prop_id, "user_id": user["id"]})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Nie znaleziono odczytu")
+    return {"ok": True}
+
+@api_router.get("/properties/{prop_id}/folder")
+async def property_folder(prop_id: str, user: dict = Depends(get_current_user)):
+    """Teczka lokalu: dane lokalu, czynsze, liczniki i przypomnienia w jednym miejscu."""
+    prop = await _own_property(user, prop_id)
+    today = _warsaw_now().date()
+    tr = _tracking_of(prop)
+    rent = None
+    if tr["enabled"]:
+        await _ensure_rent_records(prop, today)
+        recs = await db.rent_payments.find(
+            {"property_id": prop_id, "user_id": user["id"]}, {"_id": 0}
+        ).sort("period", -1).to_list(RENT_MAX_PERIODS + 12)
+        year = str(today.year)
+        paid_year = sum(
+            float(r.get("paid_amount") or r.get("amount") or 0)
+            for r in recs if r.get("status") == "paid" and str(r.get("paid_date") or "").startswith(year)
+        )
+        rent = {
+            "tracking": tr,
+            "payments": [_public_payment(r) for r in recs[:12]],
+            "arrears": _rent_arrears(recs, today),
+            "paid_this_year": round(paid_year, 2),
+        }
+    reminders = await db.reminders.find(
+        {"user_id": user["id"], "property_id": prop_id, "done": {"$ne": True}}, {"_id": 0}
+    ).sort("due_date", 1).to_list(20)
+    readings = await _readings_of(user, prop_id)
+    return {
+        "today": today.isoformat(),
+        "property": {k: v for k, v in prop.items() if k not in ("user_id", "_id", "rent_tracking")},
+        "rent": rent,
+        "readings": readings[:24],
+        "readings_count": len(readings),
+        "reminders": [_public_reminder(r) for r in reminders],
+    }
 
 # ---------------- Landlord profile ----------------
 
@@ -659,6 +791,7 @@ async def _build_account_export(user: dict) -> dict:
         "properties": props,
         "reminders": await db.reminders.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0, "lock_until": 0}).to_list(1000),
         "rent_payments": await db.rent_payments.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0, "token_hash": 0, "token_hashes": 0, "token_exp": 0, "lock_until": 0}).to_list(5000),
+        "meter_readings": await db.meter_readings.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0}).sort("date", 1).to_list(20000),
     }
 
 @api_router.get("/account/export-pdf")
@@ -684,6 +817,7 @@ async def delete_account(data: DeleteAccountIn, response: Response, user: dict =
     await db.profiles.delete_many({"user_id": uid})
     await db.reminders.delete_many({"user_id": uid})
     await db.rent_payments.delete_many({"user_id": uid})
+    await db.meter_readings.delete_many({"user_id": uid})
     await db.password_resets.delete_many({"user_id": uid})
     await db.email_verifications.delete_many({"user_id": uid})
     await db.leads.delete_many({"email": email})

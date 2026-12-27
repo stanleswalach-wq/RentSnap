@@ -25,8 +25,8 @@ const MOMENTS = [
   {
     when: "Co miesiąc",
     title: "Wiesz, kto zapłacił",
-    desc: "Włączasz śledzenie czynszu, a dzień po terminie dostajesz pytanie na e-mail i odpowiadasz jednym kliknięciem. Zaległości widzisz na jednej liście, a wezwanie do zapłaty przygotujesz w panelu.",
-    items: ["Czynsze i zaległości", "Rozliczenie mediów", "Wezwanie do zapłaty"],
+    desc: "Włączasz śledzenie czynszu, a dzień po terminie dostajesz pytanie na e-mail i odpowiadasz jednym kliknięciem. Zaległości widzisz na jednej liście. Stany liczników zapisujesz w teczce lokalu, a rozliczenie mediów wypełnia się z dwóch ostatnich odczytów.",
+    items: ["Czynsze i zaległości", "Historia liczników", "Rozliczenie mediów", "Wezwanie do zapłaty"],
     testid: "feature-rent",
   },
   {
