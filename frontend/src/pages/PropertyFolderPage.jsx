@@ -150,6 +150,17 @@ function TenantPortal({ id, data, reload }) {
         {fresh.length > 0 && <span className="ml-1 text-xs font-bold bg-accent text-white px-2 py-0.5 rounded-full" data-testid="portal-new-count">{fresh.length} nowe</span>}
       </div>
 
+      <details className="mt-2 text-sm group" data-testid="portal-howto">
+        <summary className="cursor-pointer font-semibold text-ink/75 hover:text-ink w-fit">Jak to działa?</summary>
+        <ol className="mt-2 bg-white border border-ink/10 rounded p-4 pl-9 list-decimal space-y-2 text-ink/80 leading-relaxed">
+          <li>Utwórz link i wyślij go najemcy SMS-em, przez WhatsApp albo mailem. Link pokazujemy tylko raz, więc wyślij go od razu.</li>
+          <li>Najemca otwiera link w telefonie, bez zakładania konta. Może zgłosić wpłatę czynszu, podać stany liczników albo opisać usterkę.</li>
+          <li>Dostajesz maila, a zgłoszenie pojawia się tutaj. Nic nie zapisuje się samo: wpłata trafi do czynszów, a odczyt do liczników dopiero po kliknięciu „Potwierdź wpłatę” albo „Zapisz odczyt”.</li>
+          <li>Link działa tylko dla tego lokalu. Wyłącza się sam 30 dni po końcu umowy (bez daty po roku), a dwa tygodnie wcześniej wyślemy Ci przypomnienie.</li>
+          <li>Zmieniasz najemcę albo link trafił do złej osoby? Kliknij „Nowy link”. Stary od razu przestaje działać.</li>
+        </ol>
+      </details>
+
       {fresh.length > 0 && (
         <ul className="mt-3 space-y-3" data-testid="portal-inbox">
           {fresh.map((r) => (

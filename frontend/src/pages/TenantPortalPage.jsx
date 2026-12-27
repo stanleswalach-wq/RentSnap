@@ -129,6 +129,10 @@ export default function TenantPortalPage() {
               <p className="text-sm text-ink/60">Twój lokal</p>
               <h1 className="font-display text-3xl leading-tight mt-1" data-testid="tenant-address">{info.address}</h1>
               {info.landlord && <p className="mt-2 text-base text-ink/75">Wynajmujący: {info.landlord}</p>}
+              <p className="mt-4 text-base text-ink/80 leading-relaxed bg-white border border-ink/10 rounded-lg p-4" data-testid="tenant-intro">
+                Tu dasz znać wynajmującemu o wpłacie czynszu, stanach liczników albo usterce. Nie musisz zakładać konta.
+                Wynajmujący dostanie powiadomienie i potwierdzi zgłoszenie. Jego status zobaczysz niżej.
+              </p>
             </section>
 
             {sent && (
