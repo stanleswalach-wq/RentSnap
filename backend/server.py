@@ -2440,5 +2440,26 @@ async def rent_answer(data: RentAnswerIn):
 
 app.include_router(api_router)
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+def _setup_logging() -> None:
+    """Zwykłe wpisy idą na stdout, błędy na stderr. Railway oznacza wszystko ze stderr jako błąd,
+    więc dzięki temu na czerwono widać tylko prawdziwe problemy."""
+    import sys
+    fmt = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+    out = logging.StreamHandler(sys.stdout)
+    out.addFilter(lambda record: record.levelno < logging.ERROR)
+    out.setFormatter(fmt)
+    err = logging.StreamHandler(sys.stderr)
+    err.setLevel(logging.ERROR)
+    err.setFormatter(fmt)
+    root = logging.getLogger()
+    root.handlers = [out, err]
+    root.setLevel(logging.INFO)
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        lg = logging.getLogger(name)
+        lg.handlers = []
+        lg.propagate = True
+    # Ruch HTTP Railway zapisuje sam; tu go pomijamy, bo adresy portalu najemcy zawierają tajny kod.
+    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+
+_setup_logging()
 logger = logging.getLogger(__name__)
