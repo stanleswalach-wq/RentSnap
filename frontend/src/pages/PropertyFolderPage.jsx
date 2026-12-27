@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import axios from "axios";
 import { toast } from "sonner";
-import { ArrowLeft, Gauge, Trash2, Zap, Wallet, Bell, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Gauge, Trash2, Zap, Wallet, Bell, AlertTriangle, FileDown } from "lucide-react";
+import { downloadPdf } from "@/lib/pdf";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { formatApiError } from "@/context/AuthContext";
 import { todayIso, isoToPl } from "@/lib/dates";
@@ -39,6 +40,19 @@ export default function PropertyFolderPage() {
   const [missing, setMissing] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  const thisYear = new Date().getFullYear();
+  // Od stycznia do kwietnia rozliczamy zwykle poprzedni rok (PIT-28 do 30 kwietnia)
+  const [reportYear, setReportYear] = useState(new Date().getMonth() <= 3 ? thisYear - 1 : thisYear);
+  const [reporting, setReporting] = useState(false);
+
+  const downloadReport = async () => {
+    setReporting(true);
+    try {
+      await downloadPdf(`/properties/${id}/report`, { year: Number(reportYear) }, `raport-lokalu-${reportYear}.pdf`);
+    } catch { /* komunikat pokazuje downloadPdf */ } finally {
+      setReporting(false);
+    }
+  };
 
   const load = useCallback(() => {
     axios.get(`${API}/properties/${id}/folder`, cfg)
@@ -111,6 +125,22 @@ export default function PropertyFolderPage() {
         {p.address}{p.city ? `, ${p.city}` : ""}
       </h2>
       <p className="text-sm text-ink/70 mt-1">{facts.join(" · ")}</p>
+
+      {/* Raport roczny */}
+      <div className="mt-8 bg-cream border border-ink/10 rounded p-5 flex flex-col md:flex-row md:items-center gap-4" data-testid="folder-report">
+        <div className="flex-1">
+          <div className="font-semibold">Roczny raport lokalu w PDF</div>
+          <p className="text-sm text-ink/70 mt-1">Czynsz miesiąc po miesiącu, zużycie mediów, przychód i szacunek ryczałtu. Przyda się przy PIT-28 albo dla księgowej.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <select aria-label="Rok raportu" data-testid="report-year" value={reportYear} onChange={(e) => setReportYear(e.target.value)} className="bg-white border border-ink/20 rounded px-3 py-2.5 text-sm">
+            {[thisYear, thisYear - 1, thisYear - 2].map((y) => <option key={y} value={y}>{y}</option>)}
+          </select>
+          <button type="button" onClick={downloadReport} disabled={reporting} data-testid="report-download" className="inline-flex items-center gap-2 bg-ink text-ground text-xs uppercase tracking-wider font-bold px-5 py-3 rounded hover:bg-coal transition-colors disabled:opacity-50 whitespace-nowrap">
+            <FileDown size={15} /> {reporting ? "Generowanie..." : "Pobierz raport"}
+          </button>
+        </div>
+      </div>
 
       {/* Liczniki */}
       <section className="mt-10" data-testid="folder-meters">

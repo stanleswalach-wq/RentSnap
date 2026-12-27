@@ -220,6 +220,59 @@ class PDFDoc:
     def spacer(self, h=4 * mm):
         self.y -= h
 
+    def table(self, headers, rows, widths, align=None, size=8.5, total_row=None):
+        """Prosta tabela: nagłówek z tłem, wiersze z cienką linią, opcjonalny wiersz sumy (pogrubiony).
+        widths: ułamki szerokości treści (suma 1). align: 'l' albo 'r' dla każdej kolumny."""
+        align = align or ["l"] * len(headers)
+        xs, x = [], MARGIN
+        for w in widths:
+            xs.append(x)
+            x += w * CONTENT_W
+        pad = 2 * mm
+        row_h = size * 1.9
+        c = self.c
+
+        def cell(i, text, font):
+            c.setFont(font, size)
+            colw = widths[i] * CONTENT_W - 2 * pad
+            t = str(text)
+            while t and pdfmetrics.stringWidth(t, font, size) > colw:
+                t = t[:-1]
+            if align[i] == "r":
+                c.drawRightString(xs[i] + widths[i] * CONTENT_W - pad, self.y, t)
+            else:
+                c.drawString(xs[i] + pad, self.y, t)
+
+        def draw_header():
+            c.setFillColorRGB(0.92, 0.90, 0.86)
+            c.rect(MARGIN, self.y - row_h * 0.32, CONTENT_W, row_h, stroke=0, fill=1)
+            c.setFillColorRGB(*INK)
+            for i, h in enumerate(headers):
+                cell(i, h, "Sans-Bold")
+            self.y -= row_h
+
+        self.ensure_space(row_h * 3)
+        draw_header()
+        all_rows = [(r, "Sans") for r in rows] + ([(total_row, "Sans-Bold")] if total_row else [])
+        for r, font in all_rows:
+            if self.y - row_h < 40 * mm:
+                self._footer()
+                c.showPage()
+                self.y = PAGE_H - MARGIN
+                draw_header()
+            if font == "Sans-Bold":
+                c.setStrokeColorRGB(*INK)
+                c.setLineWidth(0.6)
+                c.line(MARGIN, self.y + row_h * 0.68, MARGIN + CONTENT_W, self.y + row_h * 0.68)
+            c.setFillColorRGB(*INK)
+            for i, v in enumerate(r):
+                cell(i, v, font)
+            c.setStrokeColorRGB(0.85, 0.84, 0.82)
+            c.setLineWidth(0.3)
+            c.line(MARGIN, self.y - row_h * 0.32, MARGIN + CONTENT_W, self.y - row_h * 0.32)
+            self.y -= row_h
+        self.y -= 3 * mm
+
     def signature_block(self, left_label, right_label, left_b64=None, right_b64=None):
         self.ensure_space(34 * mm)
         col_w = CONTENT_W / 2 - 8 * mm

@@ -986,3 +986,118 @@ def generate_vacate_demand_pdf(data: dict) -> bytes:
         size=8,
     )
     return doc.save()
+
+
+# ---------------------------------------------------------------------------
+# Roczny raport lokalu: czynsz, liczniki, przychód i szacunek ryczałtu
+# ---------------------------------------------------------------------------
+
+_RENT_STATUS_PL = {"paid": "Opłacony", "unpaid": "Nie wpłynął", "pending": "Do potwierdzenia", "waiting": "Czeka na termin"}
+
+
+def _zl(v) -> str:
+    return f"{float(v or 0):,.2f}".replace(",", " ").replace(".", ",") + " zł"
+
+
+def _n(v) -> str:
+    if v is None:
+        return "-"
+    return f"{float(v):g}".replace(".", ",")
+
+
+def _pl_date(iso) -> str:
+    try:
+        return datetime.fromisoformat(str(iso)).strftime("%d.%m.%Y")
+    except ValueError:
+        return "-"
+
+
+def generate_property_report_pdf(data: dict) -> bytes:
+    year = data["year"]
+    prop = data.get("property") or {}
+    doc = PDFDoc(f"RAPORT ROCZNY {year}")
+    doc.heading(f"RAPORT ROCZNY LOKALU ZA {year} ROK")
+    addr = prop.get("address") or "-"
+    if prop.get("city"):
+        addr += f", {prop['city']}"
+    doc.paragraph(f"Lokal: <b>{addr}</b>")
+    tenant = prop.get("tenant") if prop.get("tenant") and prop.get("tenant") != "Brak najemcy" else "-"
+    doc.paragraph(f"Najemca: {tenant}  |  Wygenerowano: {_pl_date(data.get('generated_on'))}", size=9)
+    doc.spacer(2)
+
+    # 1. Czynsz
+    doc.section("1. CZYNSZ MIESIĄC PO MIESIĄCU")
+    months = data.get("months") or []
+    if not data.get("tracking_used"):
+        doc.paragraph("W tym roku śledzenie czynszu nie było włączone dla tego lokalu, więc nie ma zapisanych wpłat.", size=9)
+    else:
+        rows = []
+        for m in months:
+            if m.get("status") is None:
+                rows.append([m["label"], "-", "-", "-", "Nie śledzono"])
+                continue
+            rows.append([
+                m["label"],
+                _zl(m.get("amount")),
+                _zl(m.get("paid_amount")) if m.get("status") == "paid" else "-",
+                _pl_date(m.get("paid_date")) if m.get("paid_date") else "-",
+                _RENT_STATUS_PL.get(m["status"], m["status"]),
+            ])
+        doc.table(
+            ["Miesiąc", "Należny czynsz", "Wpłacono", "Data wpłaty", "Status"], rows,
+            [0.2, 0.2, 0.2, 0.18, 0.22], ["l", "r", "r", "r", "l"],
+            total_row=["Razem", _zl(data.get("due_total")), _zl(data.get("paid_for_year")), "", ""],
+        )
+        arr = data.get("arrears") or {}
+        if arr.get("count"):
+            doc.paragraph(f"Zaległości za {year}: <b>{_zl(arr.get('total'))}</b> ({arr['count']} mies.).", size=9)
+        else:
+            doc.paragraph(f"Brak zaległości oznaczonych za {year} rok.", size=9)
+
+    # 2. Liczniki
+    doc.section("2. STANY LICZNIKÓW I ZUŻYCIE")
+    readings = data.get("readings") or []
+    meters = [k for k in ("elec", "water_cold", "water_hot", "gas") if any(r.get(k) is not None for r in readings)]
+    labels = {"elec": "Prąd (kWh)", "water_cold": "Woda zimna (m³)", "water_hot": "Woda ciepła (m³)", "gas": "Gaz (m³)"}
+    if not readings:
+        doc.paragraph(f"Brak odczytów liczników zapisanych w {year} roku.", size=9)
+    else:
+        rows = []
+        for r in readings:
+            row = [_pl_date(r.get("date"))]
+            for k in meters:
+                v = r.get(k)
+                u = (r.get("usage") or {}).get(k)
+                row.append("-" if v is None else (f"{_n(v)} (+{_n(u)})" if u is not None else _n(v)))
+            rows.append(row)
+        usage = data.get("usage_totals") or {}
+        w = 0.22
+        rest = (1 - w) / max(1, len(meters))
+        doc.table(
+            ["Data odczytu"] + [labels[k] for k in meters], rows,
+            [w] + [rest] * len(meters), ["l"] + ["r"] * len(meters),
+            total_row=["Zużycie razem"] + [_n(usage.get(k, 0)) for k in meters],
+        )
+        doc.paragraph("W nawiasie zużycie od poprzedniego odczytu. Zużycie razem liczymy z odczytów zapisanych w tym roku.", size=8)
+
+    # 3. Przychód i ryczałt
+    doc.section("3. PRZYCHÓD I SZACUNEK RYCZAŁTU")
+    tax = data.get("tax") or {}
+    doc.paragraph(f"Czynsz otrzymany w {year} roku z tego lokalu (według daty wpłaty): <b>{_zl(tax.get('property_revenue'))}</b>")
+    doc.paragraph(f"Czynsz otrzymany ze wszystkich lokali na koncie: {_zl(tax.get('account_revenue'))}", size=9)
+    if tax.get("over_limit"):
+        doc.paragraph(
+            f"Łączny przychód przekracza 100 000 zł, więc od nadwyżki obowiązuje stawka 12,5%. Szacunkowy ryczałt dla wszystkich lokali: "
+            f"<b>{_zl(tax.get('account_tax'))}</b>.", size=9)
+    else:
+        doc.paragraph(f"Szacunkowy ryczałt od tego lokalu (8,5%): <b>{_zl(tax.get('property_tax'))}</b>", size=10)
+    doc.spacer(1)
+    for line in (
+        f"PIT-28 za {year} rok składa się od 15 lutego do 30 kwietnia {year + 1} roku.",
+        "Ryczałt od najmu prywatnego wynosi 8,5% przychodu do 100 000 zł rocznie i 12,5% od nadwyżki. Kosztów, np. remontu, nie odlicza się.",
+        "Małżonkowie mogą rozliczać przychód po połowie albo wskazać jedną osobę. Wtedy limit może wynosić 200 000 zł.",
+        "Raport uwzględnia tylko wpłaty oznaczone w LOKUM.PDF. Ma charakter informacyjny i nie jest poradą podatkową. "
+        "Przed złożeniem zeznania sprawdź kwoty z wyciągiem bankowym lub skonsultuj je z księgową.",
+    ):
+        doc.bullet(line, size=8.5)
+    return doc.save()

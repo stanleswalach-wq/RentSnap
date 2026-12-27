@@ -40,6 +40,7 @@ from pdf_documents import (
     generate_utilities_pdf,
     generate_notary_pack_pdf,
     generate_vacate_demand_pdf,
+    generate_property_report_pdf,
 )
 
 # Zmienne globalne na klienta i bazę danych
@@ -743,6 +744,71 @@ async def property_folder(prop_id: str, user: dict = Depends(get_current_user)):
         "readings_count": len(readings),
         "reminders": [_public_reminder(r) for r in reminders],
     }
+
+class PropertyReportIn(BaseModel):
+    year: int
+
+@api_router.post("/properties/{prop_id}/report")
+async def property_report_pdf(prop_id: str, data: PropertyReportIn, user: dict = Depends(get_verified_user)):
+    _require_premium(user, "Roczny raport lokalu")
+    prop = await _own_property(user, prop_id)
+    today = _warsaw_now().date()
+    year = data.year
+    if not 2000 <= year <= today.year:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy rok raportu")
+    y = str(year)
+    await _ensure_rent_records(prop, today)
+    recs = await db.rent_payments.find({"property_id": prop_id, "user_id": user["id"]}, {"_id": 0}).to_list(5000)
+    by_period = {r["period"]: r for r in recs if r["period"].startswith(y)}
+    months, due_total, paid_for_year = [], 0.0, 0.0
+    for i in range(12):
+        r = by_period.get(f"{y}-{i + 1:02d}")
+        label = PL_MONTHS[i].capitalize()
+        if not r:
+            months.append({"label": label, "status": None})
+            continue
+        status = r.get("status")
+        if status == "pending" and r["due_date"] >= today.isoformat():
+            status = "waiting"
+        amount = float(r.get("amount") or 0)
+        paid = float(r.get("paid_amount") or amount) if r.get("status") == "paid" else 0.0
+        due_total += amount
+        paid_for_year += paid
+        months.append({"label": label, "status": status, "amount": amount, "paid_amount": paid, "paid_date": r.get("paid_date")})
+    year_recs = list(by_period.values())
+    unpaid = [r for r in year_recs if r.get("status") == "unpaid"]
+
+    def paid_in_year(rs):
+        return sum(float(r.get("paid_amount") or r.get("amount") or 0) for r in rs
+                   if r.get("status") == "paid" and str(r.get("paid_date") or "").startswith(y))
+
+    property_revenue = round(paid_in_year(recs), 2)
+    account_recs = await db.rent_payments.find(
+        {"user_id": user["id"], "status": "paid", "paid_date": {"$gte": f"{y}-01-01", "$lte": f"{y}-12-31"}}, {"_id": 0}
+    ).to_list(20000)
+    account_revenue = round(paid_in_year(account_recs), 2)
+    account_tax = round(min(account_revenue, 100000.0) * 0.085 + max(account_revenue - 100000.0, 0.0) * 0.125, 2)
+
+    readings = [r for r in await _readings_of(user, prop_id) if r["date"].startswith(y)]
+    readings.reverse()  # od najstarszego
+    usage_totals: Dict[str, float] = {}
+    for r in readings:
+        for k, v in (r.get("usage") or {}).items():
+            usage_totals[k] = round(usage_totals.get(k, 0.0) + v, 4)
+
+    payload = {
+        "year": year, "generated_on": today.isoformat(), "property": prop,
+        "tracking_used": bool(year_recs), "months": months,
+        "due_total": round(due_total, 2), "paid_for_year": round(paid_for_year, 2),
+        "arrears": {"count": len(unpaid), "total": round(sum(float(r.get("amount") or 0) for r in unpaid), 2)},
+        "readings": readings, "usage_totals": usage_totals,
+        "tax": {
+            "property_revenue": property_revenue, "account_revenue": account_revenue,
+            "over_limit": account_revenue > 100000.0, "account_tax": account_tax,
+            "property_tax": round(property_revenue * 0.085, 2),
+        },
+    }
+    return pdf_response(generate_property_report_pdf(payload), f"raport-lokalu-{year}.pdf")
 
 # ---------------- Landlord profile ----------------
 

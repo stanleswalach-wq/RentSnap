@@ -32,8 +32,8 @@ const MOMENTS = [
   {
     when: "Raz w roku",
     title: "Podatek policzony z Twoich wpłat",
-    desc: "Aplikacja sumuje otrzymany czynsz i szacuje ryczałt. Ustawisz też przypomnienie mailowe o PIT-28 albo o końcu umowy.",
-    items: ["Szacunek ryczałtu", "Przypomnienia mailowe", "Aneks do umowy"],
+    desc: "Aplikacja sumuje otrzymany czynsz, szacuje ryczałt i przygotowuje raport roczny lokalu w PDF. Ustawisz też przypomnienie mailowe o PIT-28 albo o końcu umowy.",
+    items: ["Szacunek ryczałtu", "Raport roczny w PDF", "Przypomnienia mailowe", "Aneks do umowy"],
     testid: "feature-tax",
   },
   {
@@ -57,6 +57,7 @@ const PRO_ITEMS = [
   "Wszystko z planu Start i do 5 lokali",
   "Czynsze i zaległości z pytaniem mailowym",
   "Szacunek podatku od najmu",
+  "Roczny raport lokalu w PDF",
   "Pisma i pakiet dla notariusza",
   "Do 100 przypomnień mailowych",
   "Pierwszeństwo w odpowiedziach na maile",
