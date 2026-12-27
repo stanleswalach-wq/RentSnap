@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import axios from "axios";
 import { toast } from "sonner";
-import { ArrowLeft, Gauge, Trash2, Zap, Wallet, Bell, AlertTriangle, FileDown } from "lucide-react";
+import { ArrowLeft, Gauge, Trash2, Zap, Wallet, Bell, AlertTriangle, FileDown, Smartphone, Copy, Check, X, Inbox } from "lucide-react";
 import { downloadPdf } from "@/lib/pdf";
 import { Field, TextInput, SectionTitle } from "@/components/FormBits";
 import { formatApiError } from "@/context/AuthContext";
@@ -26,6 +26,165 @@ const nf = (v) => Number(v).toLocaleString("pl-PL", { maximumFractionDigits: 4 }
 const zl = (v) => `${Number(v || 0).toLocaleString("pl-PL", { maximumFractionDigits: 2 })} zł`;
 const hasValue = (v) => v && v !== "Brak najemcy" && v !== "0";
 const EMPTY = { date: todayIso(), elec: "", water_cold: "", water_hot: "", gas: "", note: "" };
+
+const REPORT_ACCEPT = { payment: "Potwierdź wpłatę", reading: "Zapisz odczyt", issue: "Przyjmij" };
+
+function ReportDetails({ r }) {
+  const d = r.data || {};
+  if (r.kind === "payment") {
+    return <span>Przelew z {isoToPl(d.paid_date)}{d.amount ? ` · ${zl(d.amount)}` : ""}{d.note ? ` · „${d.note}”` : ""}</span>;
+  }
+  if (r.kind === "reading") {
+    const vals = METERS.filter((m) => d[m.key] !== null && d[m.key] !== undefined).map((m) => `${m.label}: ${nf(d[m.key])} ${m.unit}`);
+    return <span>{vals.join(" · ")}{d.note ? ` · „${d.note}”` : ""}</span>;
+  }
+  return <span className="whitespace-pre-line">{d.text}</span>;
+}
+
+function TenantPortal({ id, data, reload }) {
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const reports = data.tenant_reports || [];
+  const fresh = reports.filter((r) => r.status === "new");
+  const done = reports.filter((r) => r.status !== "new");
+
+  const createLink = async () => {
+    if (data.portal.active && !window.confirm("Utworzyć nowy link? Stary przestanie działać.")) return;
+    setBusy(true);
+    try {
+      const { data: res } = await axios.post(`${API}/properties/${id}/tenant-link`, {}, cfg);
+      setUrl(res.url);
+      setCopied(false);
+      reload();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail, "Nie udało się utworzyć linku."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const disableLink = async () => {
+    if (!window.confirm("Wyłączyć link? Najemca nie będzie mógł już wysyłać zgłoszeń, dopóki nie utworzysz nowego.")) return;
+    try {
+      await axios.delete(`${API}/properties/${id}/tenant-link`, cfg);
+      setUrl("");
+      toast.success("Link wyłączony.");
+      reload();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail));
+    }
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      toast.error("Nie udało się skopiować. Zaznacz link i skopiuj go ręcznie.");
+    }
+  };
+
+  const resolve = async (r, action) => {
+    try {
+      await axios.post(`${API}/properties/${id}/tenant-reports/${r.id}/${action}`, {}, cfg);
+      toast.success(action === "accept" ? "Zapisano." : "Odrzucono zgłoszenie.");
+      reload();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail));
+    }
+  };
+
+  const message = `Dzień dobry, tu możesz zgłaszać wpłaty czynszu, stany liczników i usterki w mieszkaniu: ${url}`;
+
+  return (
+    <section className="mt-8" data-testid="folder-portal">
+      <div className="flex items-center gap-2">
+        <Smartphone size={18} className="text-accent" />
+        <h3 className="font-display uppercase text-lg text-accent tracking-tight">Najemca w aplikacji</h3>
+        {fresh.length > 0 && <span className="ml-1 text-xs font-bold bg-accent text-white px-2 py-0.5 rounded-full" data-testid="portal-new-count">{fresh.length} nowe</span>}
+      </div>
+
+      {fresh.length > 0 && (
+        <ul className="mt-3 space-y-3" data-testid="portal-inbox">
+          {fresh.map((r) => (
+            <li key={r.id} className="bg-white border-2 border-accent/40 rounded p-4" data-testid={`report-${r.kind}`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-semibold flex items-center gap-2"><Inbox size={15} className="text-accent shrink-0" /> {r.summary}</div>
+                  <div className="text-sm text-ink/70 mt-1"><ReportDetails r={r} /></div>
+                  <div className="text-xs text-ink/50 mt-1">Wysłane {isoToPl(r.created_at.slice(0, 10))}</div>
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  <button type="button" onClick={() => resolve(r, "accept")} data-testid={`report-accept-${r.kind}`} className="inline-flex items-center gap-1.5 bg-ink text-ground text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded hover:bg-coal">
+                    <Check size={14} /> {REPORT_ACCEPT[r.kind]}
+                  </button>
+                  <button type="button" onClick={() => resolve(r, "dismiss")} data-testid={`report-dismiss-${r.kind}`} aria-label="Odrzuć zgłoszenie" className="inline-flex items-center gap-1.5 border border-ink/25 text-xs font-bold uppercase tracking-wider px-3 py-2.5 rounded hover:border-ink">
+                    <X size={14} /> Odrzuć
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="mt-3 bg-white border border-ink/10 rounded p-5">
+        {url ? (
+          <div data-testid="portal-link-box">
+            <p className="text-sm font-semibold">Link dla najemcy jest gotowy. Wyślij go teraz.</p>
+            <div className="mt-3 flex gap-2">
+              <input readOnly value={url} onFocus={(e) => e.target.select()} aria-label="Link dla najemcy" data-testid="portal-url" className="flex-1 min-w-0 bg-cream/60 border border-ink/20 rounded px-3 py-2.5 text-sm font-mono-num" />
+              <button type="button" onClick={copy} data-testid="portal-copy" className="inline-flex items-center gap-1.5 bg-ink text-ground text-xs font-bold uppercase tracking-wider px-4 rounded hover:bg-coal">
+                {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Skopiowano" : "Kopiuj"}
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-4 text-sm">
+              <a className="underline font-semibold hover:text-accent" href={`sms:${p_phone(data)}?&body=${encodeURIComponent(message)}`}>Wyślij SMS-em</a>
+              <a className="underline font-semibold hover:text-accent" href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer">Wyślij przez WhatsApp</a>
+              {data.property.tenant_email && <a className="underline font-semibold hover:text-accent" href={`mailto:${data.property.tenant_email}?subject=${encodeURIComponent("Zgłoszenia do mieszkania")}&body=${encodeURIComponent(message)}`}>Wyślij mailem</a>}
+            </div>
+            <p className="mt-3 text-xs text-ink/55">Dla bezpieczeństwa nie pokażemy tego linku ponownie. Jeśli go zgubisz, utwórz nowy.</p>
+          </div>
+        ) : data.portal.active ? (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <p className="flex-1 text-sm text-ink/75">Najemca ma aktywny link od {isoToPl((data.portal.created_at || "").slice(0, 10))}. Może przez niego zgłaszać wpłaty, liczniki i usterki.</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={createLink} disabled={busy} data-testid="portal-regenerate" className="border border-ink/25 text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded hover:border-ink disabled:opacity-50">Nowy link</button>
+              <button type="button" onClick={disableLink} data-testid="portal-disable" className="border border-ink/25 text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded hover:border-accent hover:text-accent">Wyłącz</button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <p className="flex-1 text-sm text-ink/75">
+              Wyślij najemcy prywatny link. Bez zakładania konta zgłosi przez niego wpłatę, poda stany liczników albo usterkę.
+              Dostaniesz maila, a wpis zapisze się dopiero po Twoim potwierdzeniu.
+            </p>
+            <button type="button" onClick={createLink} disabled={busy} data-testid="portal-create" className="bg-accent text-white text-xs font-bold uppercase tracking-wider px-5 py-3 rounded hover:bg-accent-dark disabled:opacity-50 whitespace-nowrap">
+              {busy ? "Tworzenie..." : "Utwórz link dla najemcy"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {done.length > 0 && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-ink/70 hover:text-ink">Rozpatrzone zgłoszenia ({done.length})</summary>
+          <ul className="mt-2 bg-white border border-ink/10 rounded divide-y divide-ink/10">
+            {done.map((r) => (
+              <li key={r.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
+                <span className="truncate">{r.summary}</span>
+                <span className={`text-xs whitespace-nowrap ${r.status === "accepted" ? "text-green-800" : "text-ink/50"}`}>{r.status === "accepted" ? "Przyjęte" : "Odrzucone"} {isoToPl((r.resolved_at || "").slice(0, 10))}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+const p_phone = (data) => (data.property.tenant_phone || "").replace(/[^\d+]/g, "");
 
 function RentStatus({ r, today }) {
   if (r.status === "paid") return <span className="text-xs px-2 py-0.5 rounded bg-green-100 text-green-800">Opłacony</span>;
@@ -125,6 +284,8 @@ export default function PropertyFolderPage() {
         {p.address}{p.city ? `, ${p.city}` : ""}
       </h2>
       <p className="text-sm text-ink/70 mt-1">{facts.join(" · ")}</p>
+
+      <TenantPortal id={id} data={data} reload={load} />
 
       {/* Raport roczny */}
       <div className="mt-8 bg-cream border border-ink/10 rounded p-5 flex flex-col md:flex-row md:items-center gap-4" data-testid="folder-report">

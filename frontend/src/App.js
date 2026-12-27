@@ -18,6 +18,7 @@ import RentPage from "@/pages/RentPage";
 import RentAnswerPage from "@/pages/RentAnswerPage";
 import DepositSettlementPage from "@/pages/DepositSettlementPage";
 import PropertyFolderPage from "@/pages/PropertyFolderPage";
+import TenantPortalPage from "@/pages/TenantPortalPage";
 import ForgotPassword from "@/pages/ForgotPassword";
 import ResetPassword from "@/pages/ResetPassword";
 import VerifyEmail from "@/pages/VerifyEmail";
@@ -49,6 +50,7 @@ function App() {
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/potwierdz-email" element={<VerifyEmail />} />
             <Route path="/czynsz/odpowiedz" element={<RentAnswerPage />} />
+            <Route path="/najemca" element={<TenantPortalPage />} />
             <Route path="/regulamin" element={<Regulamin />} />
             <Route path="/polityka-prywatnosci" element={<PolitykaPrywatnosci />} />
             <Route

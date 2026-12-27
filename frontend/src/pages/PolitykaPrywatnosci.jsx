@@ -63,6 +63,13 @@ export default function PolitykaPrywatnosci() {
               wykonanie umowy. Okres: do wyłączenia i usunięcia lokalu lub konta. Podsumowanie podatkowe ma charakter informacyjny.
             </li>
             <li>
+              <strong>Portal najemcy</strong> (gdy wynajmujący udostępni najemcy prywatny link do lokalu: miesiąc, data i kwota zgłaszanej
+              wpłaty, stany liczników, opis usterki i uwagi wpisane przez najemcę, status zgłoszenia oraz skrót linku). Najemca nie zakłada
+              konta, a strona portalu nie zapisuje plików cookies. Zgłoszenie widzi tylko wynajmujący tego lokalu, a do jego historii trafia
+              dopiero po potwierdzeniu. Wynajmujący dostaje powiadomienie e-mail o nowym zgłoszeniu. Cel: świadczenie usługi. Okres: do
+              usunięcia lokalu lub konta przez wynajmującego. Wyłączenie linku zatrzymuje nowe zgłoszenia. W tym zakresie zob. też punkt 5.
+            </li>
+            <li>
               <strong>Stany liczników</strong> (data odczytu, stany liczników prądu, wody i gazu oraz notatka wpisane przez użytkownika
               w teczce lokalu). Na ich podstawie liczymy zużycie i uzupełniamy rozliczenie mediów. Cel: świadczenie usługi. Podstawa:
               wykonanie umowy. Okres: do usunięcia odczytu, lokalu lub konta.
@@ -129,6 +136,11 @@ export default function PolitykaPrywatnosci() {
             Użytkownik, który wpisuje w serwisie dane innych osób (np. najemców), samodzielnie odpowiada za to, że ma do tego podstawę
             prawną. W tym zakresie Administrator działa jako podmiot przetwarzający i przetwarza te dane wyłącznie w celu świadczenia
             usługi, zgodnie z zasadami opisanymi w Regulaminie.
+          </p>
+          <p>
+            To samo dotyczy danych, które najemca wpisuje w portalu najemcy na zaproszenie wynajmującego. Administratorem tych danych jest
+            wynajmujący. Najemca, który chce poznać, poprawić lub usunąć swoje zgłoszenia, może zwrócić się do wynajmującego albo napisać na
+            kontakt@lokumpdf.pl, a przekażemy prośbę wynajmującemu.
           </p>
         </section>
 

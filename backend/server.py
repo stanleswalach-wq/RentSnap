@@ -127,6 +127,7 @@ INDEXES = {
     "properties": [
         IndexModel([("id", ASCENDING)], name="id", unique=True),
         IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created"),
+        IndexModel([("tenant_portal.token_hash", ASCENDING)], name="tenant_portal_token", sparse=True),
     ],
     "leads": [IndexModel([("created_at", DESCENDING)], name="created_desc")],
     "reminders": [
@@ -142,6 +143,11 @@ INDEXES = {
     "meter_readings": [
         IndexModel([("id", ASCENDING)], name="id", unique=True),
         IndexModel([("property_id", ASCENDING), ("date", ASCENDING)], name="prop_date", unique=True),
+        IndexModel([("user_id", ASCENDING)], name="user_id"),
+    ],
+    "tenant_reports": [
+        IndexModel([("id", ASCENDING)], name="id", unique=True),
+        IndexModel([("property_id", ASCENDING), ("created_at", DESCENDING)], name="prop_created"),
         IndexModel([("user_id", ASCENDING)], name="user_id"),
     ],
     "login_attempts": [
@@ -617,6 +623,7 @@ async def delete_property(prop_id: str, user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="Nie znaleziono lokalu")
     await db.rent_payments.delete_many({"property_id": prop_id, "user_id": user["id"]})
     await db.meter_readings.delete_many({"property_id": prop_id, "user_id": user["id"]})
+    await db.tenant_reports.delete_many({"property_id": prop_id, "user_id": user["id"]})
     return {"ok": True}
 
 # ---------------- Stany liczników i teczka lokalu ----------------
@@ -688,19 +695,23 @@ async def add_reading(prop_id: str, data: MeterReadingIn, user: dict = Depends(g
     values = {k: _parse_meter(getattr(data, k), METER_LABELS[k]) for k in METER_KEYS}
     if all(v is None for v in values.values()):
         raise HTTPException(status_code=400, detail="Wpisz stan co najmniej jednego licznika")
-    key = {"property_id": prop_id, "user_id": user["id"], "date": d.isoformat()}
+    saved_id, replaced = await _save_reading(user["id"], prop_id, d.isoformat(), values, data.note or "")
+    return {"ok": True, "id": saved_id, "replaced": replaced}
+
+async def _save_reading(user_id: str, prop_id: str, date_iso: str, values: dict, note: str, source: str = "landlord") -> tuple:
+    key = {"property_id": prop_id, "user_id": user_id, "date": date_iso}
     existing = await db.meter_readings.find_one(key, {"_id": 0, "id": 1})
-    if not existing and await db.meter_readings.count_documents({"property_id": prop_id, "user_id": user["id"]}) >= METER_MAX_PER_PROPERTY:
+    if not existing and await db.meter_readings.count_documents({"property_id": prop_id, "user_id": user_id}) >= METER_MAX_PER_PROPERTY:
         raise HTTPException(status_code=400, detail="Osiągnięto limit odczytów dla tego lokalu. Usuń najstarsze.")
     now = datetime.now(timezone.utc).isoformat()
     await db.meter_readings.update_one(
         key,
-        {"$set": {**values, "note": (data.note or "").strip()[:300], "updated_at": now},
+        {"$set": {**values, "note": (note or "").strip()[:300], "source": source, "updated_at": now},
          "$setOnInsert": {"id": str(uuid.uuid4()), "created_at": now}},
         upsert=True,
     )
     saved = await db.meter_readings.find_one(key, {"_id": 0, "id": 1})
-    return {"ok": True, "id": saved["id"], "replaced": bool(existing)}
+    return saved["id"], bool(existing)
 
 @api_router.delete("/properties/{prop_id}/readings/{reading_id}")
 async def delete_reading(prop_id: str, reading_id: str, user: dict = Depends(get_current_user)):
@@ -738,7 +749,9 @@ async def property_folder(prop_id: str, user: dict = Depends(get_current_user)):
     readings = await _readings_of(user, prop_id)
     return {
         "today": today.isoformat(),
-        "property": {k: v for k, v in prop.items() if k not in ("user_id", "_id", "rent_tracking")},
+        "property": {k: v for k, v in prop.items() if k not in ("user_id", "_id", "rent_tracking", "tenant_portal")},
+        "portal": {"active": bool(prop.get("tenant_portal")), "created_at": (prop.get("tenant_portal") or {}).get("created_at")},
+        "tenant_reports": await _tenant_reports_of(user["id"], prop_id),
         "rent": rent,
         "readings": readings[:24],
         "readings_count": len(readings),
@@ -810,6 +823,227 @@ async def property_report_pdf(prop_id: str, data: PropertyReportIn, user: dict =
     }
     return pdf_response(generate_property_report_pdf(payload), f"raport-lokalu-{year}.pdf")
 
+# ---------------- Portal najemcy ----------------
+# Wynajmujący tworzy prywatny link dla lokalu. Najemca bez konta zgłasza przez niego wpłatę, stany liczników
+# albo usterkę. Zgłoszenia trafiają do teczki lokalu i nic nie zmienia się bez zgody wynajmującego.
+
+TENANT_REPORT_KINDS = ("payment", "reading", "issue")
+TENANT_REPORTS_PER_DAY = 20
+TENANT_NOTIFY_MINUTES = 30
+TENANT_REPORT_STATUSES = ("new", "accepted", "dismissed")
+BAD_PORTAL_LINK = "Ten link jest nieprawidłowy albo wynajmujący go wyłączył. Poproś o nowy link."
+
+def _portal_url(token: str) -> str:
+    frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
+    return f"{frontend}/najemca?t={token}"
+
+async def _portal_by_token(t: str) -> dict:
+    t = (t or "").strip()
+    if len(t) < 20 or len(t) > 200:
+        raise HTTPException(status_code=404, detail=BAD_PORTAL_LINK)
+    prop = await db.properties.find_one({"tenant_portal.token_hash": _hash_token(t)}, {"_id": 0})
+    if not prop:
+        raise HTTPException(status_code=404, detail=BAD_PORTAL_LINK)
+    return prop
+
+def _report_summary(r: dict) -> str:
+    d = r.get("data") or {}
+    if r.get("kind") == "payment":
+        try:
+            label = _period_label(d.get("period", ""))
+        except HTTPException:
+            label = d.get("period", "")
+        amount = f" ({_fmt_pln(float(d['amount']))})" if d.get("amount") else ""
+        return f"Wpłata czynszu za {label}{amount}"
+    if r.get("kind") == "reading":
+        try:
+            day = date_type.fromisoformat(d.get("date", "")).strftime("%d.%m.%Y")
+        except ValueError:
+            day = d.get("date", "")
+        return f"Stany liczników z {day}"
+    text = (d.get("text") or "").strip().replace("\n", " ")
+    return "Usterka: " + (text[:80] + ("…" if len(text) > 80 else ""))
+
+def _public_report(r: dict, for_tenant: bool = False) -> dict:
+    out = {"id": r["id"], "kind": r["kind"], "status": r["status"], "created_at": r["created_at"],
+           "summary": _report_summary(r), "resolved_at": r.get("resolved_at")}
+    if not for_tenant:
+        out["data"] = r.get("data") or {}
+    return out
+
+async def _tenant_reports_of(user_id: str, prop_id: str, limit: int = 30) -> List[dict]:
+    items = await db.tenant_reports.find(
+        {"property_id": prop_id, "user_id": user_id}, {"_id": 0}
+    ).sort("created_at", -1).to_list(200)
+    new = [r for r in items if r["status"] == "new"]
+    done = [r for r in items if r["status"] != "new"][:limit]
+    return [_public_report(r) for r in new + done]
+
+@api_router.post("/properties/{prop_id}/tenant-link")
+async def create_tenant_link(prop_id: str, user: dict = Depends(get_verified_user)):
+    await _own_property(user, prop_id)
+    token = secrets.token_urlsafe(24)
+    now = datetime.now(timezone.utc).isoformat()
+    await db.properties.update_one(
+        {"id": prop_id, "user_id": user["id"]},
+        {"$set": {"tenant_portal": {"token_hash": _hash_token(token), "created_at": now}}},
+    )
+    return {"url": _portal_url(token), "created_at": now}
+
+@api_router.delete("/properties/{prop_id}/tenant-link")
+async def disable_tenant_link(prop_id: str, user: dict = Depends(get_current_user)):
+    await _own_property(user, prop_id)
+    await db.properties.update_one({"id": prop_id, "user_id": user["id"]}, {"$unset": {"tenant_portal": ""}})
+    return {"ok": True}
+
+@api_router.post("/properties/{prop_id}/tenant-reports/{report_id}/{action}")
+async def resolve_tenant_report(prop_id: str, report_id: str, action: str, user: dict = Depends(get_current_user)):
+    if action not in ("accept", "dismiss"):
+        raise HTTPException(status_code=404, detail="Nieznana akcja")
+    prop = await _own_property(user, prop_id)
+    rep = await db.tenant_reports.find_one({"id": report_id, "property_id": prop_id, "user_id": user["id"]}, {"_id": 0})
+    if not rep:
+        raise HTTPException(status_code=404, detail="Nie znaleziono zgłoszenia")
+    if rep["status"] != "new":
+        raise HTTPException(status_code=409, detail="To zgłoszenie zostało już rozpatrzone")
+    d = rep.get("data") or {}
+    if action == "accept":
+        if rep["kind"] == "payment":
+            _require_premium(user, "Śledzenie czynszów")
+            if not _tracking_of(prop)["enabled"]:
+                raise HTTPException(status_code=400, detail="Najpierw włącz śledzenie czynszu dla tego lokalu w zakładce Czynsze.")
+            await _mark_payment(user, prop, d["period"], "paid", d.get("paid_date"),
+                                str(d["amount"]) if d.get("amount") else None)
+        elif rep["kind"] == "reading":
+            values = {k: d.get(k) for k in METER_KEYS}
+            await _save_reading(user["id"], prop_id, d["date"], values, d.get("note") or "odczyt od najemcy", source="tenant")
+    now = datetime.now(timezone.utc).isoformat()
+    res = await db.tenant_reports.update_one(
+        {"id": report_id, "status": "new"},
+        {"$set": {"status": "accepted" if action == "accept" else "dismissed", "resolved_at": now}},
+    )
+    if res.modified_count == 0:
+        raise HTTPException(status_code=409, detail="To zgłoszenie zostało już rozpatrzone")
+    return {"ok": True}
+
+class TenantReportIn(BaseModel):
+    t: str
+    kind: str
+    period: Optional[str] = None
+    paid_date: Optional[str] = None
+    amount: Optional[str] = Field(None, max_length=40)
+    date: Optional[str] = None
+    elec: Optional[str] = Field("", max_length=40)
+    water_cold: Optional[str] = Field("", max_length=40)
+    water_hot: Optional[str] = Field("", max_length=40)
+    gas: Optional[str] = Field("", max_length=40)
+    text: Optional[str] = Field("", max_length=1000)
+    website: Optional[str] = ""  # pułapka na boty: prawdziwy formularz zostawia to pole puste
+
+@api_router.get("/tenant/portal")
+async def tenant_portal_info(t: str):
+    prop = await _portal_by_token(t)
+    today = _warsaw_now().date()
+    profile = await db.profiles.find_one({"user_id": prop["user_id"]}, {"_id": 0, "name": 1}) or {}
+    tr = _tracking_of(prop)
+    periods = []
+    if tr["enabled"]:
+        await _ensure_rent_records(prop, today)
+        recs = await db.rent_payments.find(
+            {"property_id": prop["id"], "user_id": prop["user_id"]}, {"_id": 0}
+        ).sort("period", -1).to_list(4)
+        for r in recs:
+            status = r.get("status")
+            if status == "pending" and r["due_date"] >= today.isoformat():
+                status = "waiting"
+            periods.append({"period": r["period"], "label": _period_label(r["period"]), "amount": r.get("amount"),
+                            "due_date": r["due_date"], "status": status})
+    reports = await db.tenant_reports.find({"property_id": prop["id"]}, {"_id": 0}).sort("created_at", -1).to_list(10)
+    meters = [k for k in METER_KEYS if (prop.get(f"{k}_num") or "").strip()] or list(METER_KEYS)
+    address = prop.get("address", "") + (f", {prop['city']}" if prop.get("city") else "")
+    return {
+        "today": today.isoformat(), "address": address, "landlord": (profile.get("name") or "").strip(),
+        "rent_tracking": bool(tr["enabled"]), "rent_amount": tr.get("amount") or None,
+        "periods": periods, "meters": meters,
+        "reports": [_public_report(r, for_tenant=True) for r in reports],
+    }
+
+def _tenant_report_email(prop: dict, summary: str) -> str:
+    frontend = os.environ.get("FRONTEND_URL", "https://lokumpdf.pl").rstrip("/")
+    link = f"{frontend}/panel/lokal/{prop['id']}"
+    return f"""
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#111;line-height:1.5">
+      <h2 style="margin:0 0 14px">Nowe zgłoszenie od najemcy</h2>
+      <p style="margin:0 0 6px"><strong>{html_escape(prop.get('address', ''))}</strong></p>
+      <p style="margin:0 0 18px">{html_escape(summary)}</p>
+      <p style="margin:0 0 22px"><a href="{link}" style="display:inline-block;background:#1a1917;color:#fff;padding:12px 22px;border-radius:4px;text-decoration:none;font-weight:bold">Zobacz w teczce lokalu</a></p>
+      <p style="font-size:12px;color:#666;margin:0">Zgłoszenie nic nie zmienia, dopóki go nie potwierdzisz. Kolejne zgłoszenia z tego lokalu w ciągu {TENANT_NOTIFY_MINUTES} minut zobaczysz w teczce bez osobnego maila.</p>
+    </div>"""
+
+@api_router.post("/tenant/report")
+async def tenant_report(data: TenantReportIn, background_tasks: BackgroundTasks):
+    if (data.website or "").strip():
+        return {"ok": True}
+    prop = await _portal_by_token(data.t)
+    now_dt = datetime.now(timezone.utc)
+    since = (now_dt - timedelta(hours=24)).isoformat()
+    if await db.tenant_reports.count_documents({"property_id": prop["id"], "created_at": {"$gte": since}}) >= TENANT_REPORTS_PER_DAY:
+        raise HTTPException(status_code=429, detail="Z tego lokalu wysłano dziś już dużo zgłoszeń. Spróbuj jutro albo skontaktuj się z wynajmującym.")
+    today = _warsaw_now().date()
+    text = (data.text or "").strip()
+    if data.kind == "payment":
+        y, m = _period_parts((data.period or "").strip())
+        period = f"{y}-{m:02d}"
+        lo = (today.replace(day=1) - timedelta(days=730)).strftime("%Y-%m")
+        hi = (today.replace(day=28) + timedelta(days=10)).strftime("%Y-%m")
+        if not lo <= period <= hi:
+            raise HTTPException(status_code=400, detail="Wybierz miesiąc z ostatnich dwóch lat")
+        try:
+            pd = date_type.fromisoformat(data.paid_date) if data.paid_date else today
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Nieprawidłowa data wpłaty")
+        if pd > today:
+            raise HTTPException(status_code=400, detail="Data wpłaty nie może być z przyszłości")
+        amount = _check_rent_amount(_parse_amount(data.amount)) if (data.amount or "").strip() else None
+        payload = {"period": period, "paid_date": pd.isoformat(), "amount": amount, "note": text[:300]}
+    elif data.kind == "reading":
+        try:
+            d = date_type.fromisoformat((data.date or "").strip()) if data.date else today
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Nieprawidłowa data odczytu")
+        if d > today or d < today - timedelta(days=400):
+            raise HTTPException(status_code=400, detail="Data odczytu musi być z ostatniego roku i nie może być z przyszłości")
+        values = {k: _parse_meter(getattr(data, k), METER_LABELS[k]) for k in METER_KEYS}
+        if all(v is None for v in values.values()):
+            raise HTTPException(status_code=400, detail="Wpisz stan co najmniej jednego licznika")
+        payload = {"date": d.isoformat(), **values, "note": text[:300]}
+    elif data.kind == "issue":
+        if len(text) < 3:
+            raise HTTPException(status_code=400, detail="Opisz krótko, co się stało")
+        payload = {"text": text[:1000]}
+    else:
+        raise HTTPException(status_code=400, detail="Nieznany rodzaj zgłoszenia")
+    doc = {
+        "id": str(uuid.uuid4()), "user_id": prop["user_id"], "property_id": prop["id"],
+        "kind": data.kind, "status": "new", "data": payload, "created_at": now_dt.isoformat(),
+    }
+    await db.tenant_reports.insert_one(doc)
+    # mail do wynajmującego, najwyżej jeden na lokal co TENANT_NOTIFY_MINUTES minut
+    cutoff = (now_dt - timedelta(minutes=TENANT_NOTIFY_MINUTES)).isoformat()
+    claimed = await db.properties.update_one(
+        {"id": prop["id"], "tenant_portal": {"$exists": True},
+         "$or": [{"tenant_portal.last_notified": {"$exists": False}}, {"tenant_portal.last_notified": {"$lt": cutoff}}]},
+        {"$set": {"tenant_portal.last_notified": now_dt.isoformat()}},
+    )
+    if claimed.modified_count:
+        owner = await db.users.find_one({"id": prop["user_id"]}, {"_id": 0, "email": 1, "email_verified": 1})
+        if owner and owner.get("email_verified") is not False:
+            summary = _report_summary(doc)
+            background_tasks.add_task(
+                _send_email_sync, owner["email"], f"Najemca: {summary[:70]} - LOKUM.PDF", _tenant_report_email(prop, summary)
+            )
+    return {"ok": True, "summary": _report_summary(doc)}
+
 # ---------------- Landlord profile ----------------
 
 class ProfileIn(BaseModel):
@@ -849,7 +1083,7 @@ class DeleteAccountIn(BaseModel):
 
 async def _build_account_export(user: dict) -> dict:
     profile = await db.profiles.find_one({"user_id": user["id"]}, {"_id": 0, "user_id": 0}) or {}
-    props = await db.properties.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0}).sort("created_at", -1).to_list(1000)
+    props = await db.properties.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0, "tenant_portal": 0}).sort("created_at", -1).to_list(1000)
     return {
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "account": {k: user.get(k) for k in ("id", "name", "email", "created_at", "plan", "email_verified", "heard_from", "heard_from_other")},
@@ -858,6 +1092,7 @@ async def _build_account_export(user: dict) -> dict:
         "reminders": await db.reminders.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0, "lock_until": 0}).to_list(1000),
         "rent_payments": await db.rent_payments.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0, "token_hash": 0, "token_hashes": 0, "token_exp": 0, "lock_until": 0}).to_list(5000),
         "meter_readings": await db.meter_readings.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0}).sort("date", 1).to_list(20000),
+        "tenant_reports": await db.tenant_reports.find({"user_id": user["id"]}, {"_id": 0, "user_id": 0}).sort("created_at", 1).to_list(20000),
     }
 
 @api_router.get("/account/export-pdf")
@@ -884,6 +1119,7 @@ async def delete_account(data: DeleteAccountIn, response: Response, user: dict =
     await db.reminders.delete_many({"user_id": uid})
     await db.rent_payments.delete_many({"user_id": uid})
     await db.meter_readings.delete_many({"user_id": uid})
+    await db.tenant_reports.delete_many({"user_id": uid})
     await db.password_resets.delete_many({"user_id": uid})
     await db.email_verifications.delete_many({"user_id": uid})
     await db.leads.delete_many({"email": email})
@@ -1806,6 +2042,7 @@ async def rent_overview(user: dict = Depends(get_current_user)):
             "tracking": tr,
             "payments": [_public_payment(r) for r in recs[:24]],
             "arrears": _rent_arrears(recs, today),
+            "tenant_new": await db.tenant_reports.count_documents({"property_id": p["id"], "user_id": user["id"], "status": "new"}),
         })
     return {"today": today.isoformat(), "properties": out}
 

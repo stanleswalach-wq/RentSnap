@@ -40,13 +40,19 @@ export default function PropertiesPage() {
   const [idType, setIdType] = useState("PESEL");
   const [idNumber, setIdNumber] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const [tenantNew, setTenantNew] = useState({});
 
   useEffect(() => {
     axios.get(`${API}/rent/overview`, { withCredentials: true })
       .then((res) => {
         const m = {};
-        (res.data.properties || []).forEach((p) => { if (p.tracking?.enabled) m[p.id] = p.arrears; });
+        const t = {};
+        (res.data.properties || []).forEach((p) => {
+          if (p.tracking?.enabled) m[p.id] = p.arrears;
+          if (p.tenant_new) t[p.id] = p.tenant_new;
+        });
         setArrears(m);
+        setTenantNew(t);
       })
       .catch(() => setArrears({}));
   }, []);
@@ -272,6 +278,11 @@ export default function PropertiesPage() {
                   <div className="text-xs text-ink/50 mt-0.5">
                     {[p.tenant_phone, p.tenant_email].filter(Boolean).join(" · ")}
                   </div>
+                )}
+                {tenantNew[p.id] > 0 && (
+                  <Link to={`/panel/lokal/${p.id}`} data-testid="property-tenant-badge" className="inline-block mt-1 mr-2 text-xs font-semibold bg-accent text-white px-2 py-0.5 rounded">
+                    Nowe zgłoszenia od najemcy: {tenantNew[p.id]}
+                  </Link>
                 )}
                 {arrears[p.id] && arrears[p.id].count > 0 && (
                   <Link to="/panel/czynsze" data-testid="property-arrears-badge" className="inline-block mt-1 text-xs font-semibold bg-red-100 text-red-800 px-2 py-0.5 rounded">

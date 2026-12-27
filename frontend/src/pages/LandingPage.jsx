@@ -25,8 +25,8 @@ const MOMENTS = [
   {
     when: "Co miesiąc",
     title: "Wiesz, kto zapłacił",
-    desc: "Włączasz śledzenie czynszu, a dzień po terminie dostajesz pytanie na e-mail i odpowiadasz jednym kliknięciem. Zaległości widzisz na jednej liście. Stany liczników zapisujesz w teczce lokalu, a rozliczenie mediów wypełnia się z dwóch ostatnich odczytów.",
-    items: ["Czynsze i zaległości", "Historia liczników", "Rozliczenie mediów", "Wezwanie do zapłaty"],
+    desc: "Włączasz śledzenie czynszu, a dzień po terminie dostajesz pytanie na e-mail i odpowiadasz jednym kliknięciem. Zaległości widzisz na jednej liście. Najemca przez swój link zgłasza przelew i stany liczników, a Ty potwierdzasz je jednym kliknięciem. Rozliczenie mediów wypełnia się z dwóch ostatnich odczytów.",
+    items: ["Czynsze i zaległości", "Zgłoszenia od najemcy", "Historia liczników", "Rozliczenie mediów", "Wezwanie do zapłaty"],
     testid: "feature-rent",
   },
   {
@@ -51,6 +51,7 @@ const START_ITEMS = [
   "Protokoły ze zdjęciami",
   "Kaucja i rozliczenia mediów",
   "2 aktywne przypomnienia mailowe",
+  "Link dla najemcy: wpłaty, liczniki i usterki",
 ];
 
 const PRO_ITEMS = [
@@ -71,6 +72,10 @@ const FAQ = [
   {
     q: "Czy dokumenty zastępują prawnika?",
     a: "Nie. To ogólne wzory, a nie porada prawna. Przed podpisaniem sprawdź, czy treść pasuje do Twojej sytuacji. Jeśli masz wątpliwości, skonsultuj ją z prawnikiem.",
+  },
+  {
+    q: "Czy najemca musi zakładać konto?",
+    a: "Nie. Wysyłasz mu prywatny link, np. SMS-em. Przez niego zgłasza wpłatę, stany liczników albo usterkę, a Ty potwierdzasz to w teczce lokalu. Link możesz w każdej chwili wyłączyć.",
   },
   {
     q: "Czy muszę coś instalować?",
